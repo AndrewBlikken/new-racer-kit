@@ -19,12 +19,12 @@ Freeze row 1. Turn on text wrap. Share the Sheet with no one but your own seats.
 | Updated | Verdict | Item | Full sha256 | Reasons or conditions | Driver's yes (typed words) |
 |---|---|---|---|---|---|
 
-- **Verdict:** ACCEPT, ACCEPT with conditions, HOLD or NOTE.
+- **Verdict:** ACCEPT, ACCEPT with conditions, HOLD (not yet: fix it and send a new file), REJECT (no: don't do it) or NOTE.
 - **Item:** file name and version, and the Board row of the HAIL it answers.
 - **Full sha256:** the whole fingerprint Review computed itself, never one copied from the Board.
 - **Reasons or conditions:** why, in a few lines.
 - **Driver's yes (typed words):** your exact words and the time, or blank.
-- Protect this tab so only Review's account can edit it (Data > Protect sheets and ranges).
+- Only Review writes here. All seats reach the Sheet through your one Google connection, so the Sheet can't tell them apart. This is a rule the seats follow, not a lock (see "Read this before you trust Review" in the README).
 
 ## Tab 3: Read me
 Paste these four lines in cell A1:
