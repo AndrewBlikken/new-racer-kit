@@ -141,10 +141,10 @@ printf '%s\n' "Updated,Verdict,Item,Full sha256,Reasons or conditions,Driver's y
   (cd "$DIR" && find . -type f ! -name SETUP-NOTES.txt -print0 | sort -z | xargs -0 sha256sum)
   echo
   echo "Next steps (the Starter guide walks you through each):"
-  echo "  1 Make a Google Sheet with two tabs, Board and Ledger; paste the two header rows from the .csv files."
+  echo "  1 Make a Google Sheet with three tabs, Board, Ledger and Read me; paste the two header rows from the .csv files, and the four Read me lines from the Sheet template."
   echo "  2 Put the Sheet's link on the 'Board link' line in root.md."
   echo "  3 Make one Discord server and one bot per seat; only you on each bot's allow list."
-  echo "  4 Start each seat with Claude Code in its own folder: cd $DIR/seats/<seat> && claude"
+  echo "  4 Give each seat its own bot (Discord steps, section 3), then start each in its own terminal: ~/garage/bin/start-<seat>"
   echo "  5 Say hello to NAVI and give it your first goal."
   echo
   echo "Undo: delete the folder $DIR"
