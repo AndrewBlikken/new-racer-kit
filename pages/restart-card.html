@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Restart card · RallyReady Garage kit</title>
+<style>
+  :root{--navy:#13213A;--slate:#3B4E6E;--muted:#6E7A90;--paper:#EDE6D6;--sand:#C9C2B3;--orange:#E8731A;--green:#3FA36B}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--sand);font-family:'Barlow',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--navy);font-size:13.5px;line-height:1.36}
+  .page{max-width:8.5in;margin:24px auto;background:var(--paper);padding:0.5in 0.55in}
+  h1,h2,th,.brand,.draft,td.n,.rule b{font-family:'Barlow Condensed','Roboto Condensed','Arial Narrow',sans-serif;letter-spacing:.02em}
+  header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid var(--navy);padding-bottom:8px;margin-bottom:9px}
+  .brand{font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:.12em;color:var(--slate)}
+  h1{margin:2px 0 0;font-size:34px;line-height:1;text-transform:uppercase}
+  .draft{font-weight:700;text-transform:uppercase;font-size:12px;color:var(--paper);background:var(--slate);padding:3px 8px;border-radius:2px;white-space:nowrap}
+  .rule{border-left:5px solid var(--orange);background:#fff8ef;padding:7px 11px;margin-bottom:9px}
+  .rule b{text-transform:uppercase;font-size:15px}
+  h2{font-size:17px;text-transform:uppercase;margin:8px 0 3px;display:flex;justify-content:space-between;align-items:baseline}
+  h2 span{font-family:'Barlow',system-ui,sans-serif;font-weight:400;font-size:11.5px;color:var(--muted);text-transform:none;letter-spacing:0}
+  table{width:100%;border-collapse:collapse;background:#fff}
+  th,td{text-align:left;padding:3px 7px;border-bottom:1px solid var(--sand);vertical-align:bottom;height:22px}
+  th{text-transform:uppercase;font-size:12px;background:var(--navy);color:var(--paper);height:auto;padding:3px 7px}
+  td.n{font-weight:700;color:var(--green);width:22px;font-size:15px}
+  td.k{width:30%}
+  td.k small{color:var(--muted);font-size:11px}
+  td.b{border-left:1px solid var(--sand)}
+  .foot{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:9px}
+  .foot div{background:#fff;padding:6px 10px;font-size:12.5px}
+  .line{display:inline-block;border-bottom:1.5px solid var(--navy);width:70px;height:15px;margin:0 3px}
+  footer{margin-top:8px;border-top:1px solid var(--sand);padding-top:6px;font-size:11px;color:var(--muted);display:flex;justify-content:space-between}
+  @media print{body{background:none;font-size:12.5px;line-height:1.3}.page{margin:0;max-width:none;padding:0.25in 0.4in;zoom:0.92}@page{size:letter;margin:0}}
+</style>
+</head>
+<body>
+<div class="page">
+<header><div><div class="brand">RallyReady · Garage kit</div><h1>Restart card</h1></div><span class="draft">Garage kit v1.7</span></header>
+<div class="rule"><b>Fill this in by hand.</b> It gets your Garage back on the air after a power cut, a move or a dead box. Keep one copy on paper by the router and one in your password manager. <b>Never write a password, a code or a key on it.</b> Write the name of the note that holds it.</div>
+<h2>1 · Switch on, in this order <span>Wait for each one before the next. Change the order if yours differs.</span></h2>
+<table>
+<tr><th></th><th>Box</th><th>Where it is, which plug</th><th>Ready when (light, screen, sound)</th></tr>
+<tr><td class="n">1</td><td class="k">Internet box (modem)</td><td class="b"></td><td class="b"></td></tr>
+<tr><td class="n">2</td><td class="k">Router</td><td class="b"></td><td class="b"></td></tr>
+<tr><td class="n">3</td><td class="k">Your Garage PC</td><td class="b"></td><td class="b"></td></tr>
+<tr><td class="n">4</td><td class="k">The crew <small>see section 3</small></td><td class="b"></td><td class="b"></td></tr>
+<tr><td class="n">5</td><td class="k"></td><td class="b"></td><td class="b"></td></tr>
+<tr><td class="n">6</td><td class="k"></td><td class="b"></td><td class="b"></td></tr>
+</table>
+<h2>2 · Settings to put back <span>Only if a box was reset or replaced.</span></h2>
+<table>
+<tr><th>Setting</th><th>Where you set it</th><th>Note that holds the value</th></tr>
+<tr><td class="k">Wi-Fi name <small>the password stays in its note</small></td><td class="b"></td><td class="b"></td></tr>
+<tr><td class="k">Router sign-in</td><td class="b"></td><td class="b"></td></tr>
+<tr><td class="k">A box that needs a fixed place on the network</td><td class="b"></td><td class="b"></td></tr>
+<tr><td class="k"></td><td class="b"></td><td class="b"></td></tr>
+</table>
+<h2>3 · Start the crew <span>Each seat in its own window. Closing a window stops that seat.</span></h2>
+<table>
+<tr><th>Seat and its start command</th><th>Which window or login</th><th>Ready when</th></tr>
+<tr><td class="k">Navi <small>~/garage/bin/start-navi</small></td><td class="b"></td><td class="b"></td></tr>
+<tr><td class="k">Chief <small>~/garage/bin/start-chief</small></td><td class="b"></td><td class="b"></td></tr>
+<tr><td class="k">Review <small>sudo -iu review, then ~/garage/bin/start-review</small></td><td class="b"></td><td class="b"></td></tr>
+</table>
+<h2>4 · Where your backups are <span>Made with garage-backup. A sealed copy can&#x27;t be read without the key. Trust the one you unplug.</span></h2>
+<table>
+<tr><th>Copy</th><th>Where exactly</th><th>Newest one checked on</th></tr>
+<tr><td class="k">On a second disk or USB drive</td><td class="b"></td><td class="b"></td></tr>
+<tr><td class="k">Outside the house</td><td class="b"></td><td class="b"></td></tr>
+<tr><td class="k">The key that opens them <small>the note&#x27;s name only</small></td><td class="b"></td><td class="b"></td></tr>
+<tr><td class="k"></td><td class="b"></td><td class="b"></td></tr>
+</table>
+<h2>5 · Who to call</h2>
+<table>
+<tr><th>Who</th><th>Name</th><th>Where their number is kept</th></tr>
+<tr><td class="k">Internet provider</td><td class="b"></td><td class="b"></td></tr>
+<tr><td class="k">A helper who knows the setup</td><td class="b"></td><td class="b"></td></tr>
+<tr><td class="k">Who can get in if you can&#x27;t</td><td class="b"></td><td class="b"></td></tr>
+</table>
+<div class="foot"><div><b>Walk this card every three months</b> with everything up, and tick each step. Walked on: <span class="line"></span><span class="line"></span><span class="line"></span></div><div><b>Last test restore:</b> <span class="line"></span> Run garage-backup test-restore on your newest one. A backup that has never been tested is a hope.</div></div>
+<footer><span>RallyReady · You race. AI works.</span><span>Garage kit v1.7 · print it, fill it in by hand</span></footer>
+</div>
+</body>
+</html>
