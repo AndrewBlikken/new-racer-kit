@@ -1,0 +1,76 @@
+#!/bin/bash
+# garage-connect, Kit v1.7. Connects this login's seats to Discord in one run, after garage-setup.sh made ~/garage.
+# Run it as yourself (Navi and Chief), and again as review (Review):
+#   bash garage-connect --owner YOUR_DISCORD_USER_ID
+# In order, stopping at the first thing that fails:
+#   1 Bun: if it is missing, downloads Bun's own install script to a file, shows its sha256, and runs it only when you
+#     type yes (the same download K6 had you do by hand; the kit does not pin Bun).
+#   2 The Discord plugin: if 'claude plugin list' does not show it, runs 'claude plugin install
+#     discord@claude-plugins-official' (Claude Code shows you what it installs).
+#   3 Each seat's bot token: for a seat with no token yet, runs install/s5-radio.sh, which asks with a HIDDEN prompt.
+#     The token never passes through this script's output, an AI seat, a chat or the Sheet.
+#   4 Start commands: runs install/s6-seats.sh, which writes ~/garage/bin/start-<seat>.
+# No sudo. Nothing started. Never overwrites: a seat that already has a token or a start command is left as it is.
+# Undo: delete ~/garage/bin/start-<seat> and, if you want, ~/.claude/channels/discord-<seat> (your own choice).
+set -euo pipefail
+OWNER=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --owner) OWNER="${2:-}"; shift 2 ;;
+    *) echo "STOP: unknown option $1 (use --owner YOUR_DISCORD_USER_ID)"; exit 2 ;;
+  esac
+done
+[[ "$OWNER" =~ ^[0-9]{17,20}$ ]] || { echo "STOP: --owner must be your Discord user id (17-20 digits; K6 section 3 says how to copy it)"; exit 2; }
+[ "$(id -u)" != 0 ] || { echo "STOP: run this as yourself (or as review), not with sudo"; exit 2; }
+KIT="$(cd "$(dirname "$0")" && pwd)"
+[ -f "$KIT/install/s5-radio.sh" ] && [ -f "$KIT/install/s6-seats.sh" ] || { echo "STOP: run garage-connect from the kit folder (install/ is missing)"; exit 2; }
+[ -d "$HOME/garage/seats" ] || { echo "STOP: ~/garage is missing; run garage-setup.sh first"; exit 1; }
+command -v claude >/dev/null || { echo "STOP: Claude Code is not installed for this login (K1 step 0)"; exit 1; }
+if [ "$(id -un)" = review ]; then SEATS="review"; else SEATS="navi chief"; fi
+
+# 1 Bun
+if command -v bun >/dev/null || [ -x "$HOME/.bun/bin/bun" ]; then
+  echo "1 Bun: already here"
+else
+  command -v curl >/dev/null || { echo "STOP: curl is missing. Install it yourself: sudo apt install curl unzip (an admin step)"; exit 1; }
+  T="$(mktemp -d)"
+  curl -fsSL https://bun.sh/install -o "$T/bun-install.sh" || { rm -rf "$T"; echo "STOP: could not download Bun's install script"; exit 1; }
+  echo "1 Bun: downloaded Bun's own install script, sha256 $(sha256sum < "$T/bun-install.sh" | cut -c1-64)"
+  echo "  (for your records: Bun doesn't publish this hash, so neither you nor the kit can judge it; it is Bun's script)"
+  printf 'Run it now? Type yes: '
+  IFS= read -r A || A=""
+  [ "$A" = yes ] || { rm -rf "$T"; echo "STOP: Bun not installed; nothing else done"; exit 1; }
+  bash "$T/bun-install.sh" || { rm -rf "$T"; echo "STOP: Bun's install script failed"; exit 1; }
+  rm -rf "$T"
+  export PATH="$HOME/.bun/bin:$PATH"
+fi
+
+# 2 Plugin
+if claude plugin list 2>/dev/null | grep -q 'discord@claude-plugins-official'; then
+  echo "2 Discord plugin: already installed"
+else
+  claude plugin install discord@claude-plugins-official || { echo "STOP: the Discord plugin did not install"; exit 1; }
+  claude plugin list 2>/dev/null | grep -q 'discord@claude-plugins-official' || { echo "STOP: the plugin still does not show in 'claude plugin list'"; exit 1; }
+  echo "2 Discord plugin: installed"
+fi
+
+# 3 Tokens (hidden prompts, by s5-radio.sh)
+for s in $SEATS; do
+  if [ -s "$HOME/.claude/channels/discord-$s/.env" ]; then
+    echo "3 $s: has its bot token already"
+  else
+    echo "3 $s: paste the $s bot's token at the hidden prompt"
+    bash "$KIT/install/s5-radio.sh" --seat "$s" --owner "$OWNER"
+  fi
+done
+
+# 4 Start commands
+NEED=""
+for s in $SEATS; do [ -e "$HOME/garage/bin/start-$s" ] || NEED=1; done
+if [ -n "$NEED" ]; then
+  for s in $SEATS; do [ ! -e "$HOME/garage/bin/start-$s" ] || { echo "STOP: start-$s exists but another start command does not; move ~/garage/bin/start-$s aside and run again"; exit 1; }; done
+  bash "$KIT/install/s6-seats.sh"
+else
+  echo "4 start commands: already made"
+fi
+echo "RESULT: CONNECT PASS for $SEATS. Start each seat in its own terminal:$(for s in $SEATS; do printf ' ~/garage/bin/start-%s' "$s"; done)"
