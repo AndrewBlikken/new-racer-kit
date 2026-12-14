@@ -205,12 +205,17 @@ for s in ("chief", "navi", "review"):
         d48 = _json.load(open(p))["permissions"]["deny"]
     except Exception as e:
         ok48, d48 = False, str(e)
-    ok48 = ok48 and d48 == ["Bash(*garage-backup*keygen*)", "Bash(*garage-backup*restore*)"]
-want("K48 each seat folder denies Bash naming garage-backup keygen or restore (the 4176 kit guard rule)", ok48, d48)
+    ok48 = ok48 and d48 == ["Bash(*garage-backup*keygen*)", "Bash(*garage-backup*check-phrase*)",
+                            "Bash(*garage-backup*restore*)"]                       # v1.7.1: check-phrase added
+want("K48 each seat folder denies Bash naming garage-backup keygen, check-phrase or restore (the 4176 kit guard rule)", ok48, d48)
+wl = H + "/garage/bin/garage-backup-words.txt"                                       # v1.7.1 (Work Order 273)
+want("K53 the phrase word list is installed, 0644, equal to the kit's copy", os.path.isfile(wl) and
+     stat.S_IMODE(os.stat(wl).st_mode) == 0o644 and open(wl, "rb").read() == open(KIT + "/garage-backup-words.txt", "rb").read())
 pat = [x[5:-1].replace("*", ".*") for x in d48] if ok48 else []
 import re as _re
 cmds = ["garage-backup keygen", "~/garage/bin/garage-backup test-restore /d/run-1", "garage-backup restore /d/run-1 --into /tmp/x",
-        "script -qc 'garage-backup keygen' /dev/null", "unbuffer ~/garage/bin/garage-backup keygen"]
+        "script -qc 'garage-backup keygen' /dev/null", "unbuffer ~/garage/bin/garage-backup keygen",
+        "garage-backup check-phrase /d/run-1", "script -qc '~/garage/bin/garage-backup check-phrase /d/run-1' /dev/null"]
 want("K50 the deny patterns cover the plain, full-path and wrapped forms (script -qc, unbuffer); run --to is not denied",
      all(any(_re.fullmatch(p, c50) for p in pat) for c50 in cmds) and
      not any(_re.fullmatch(p, "garage-backup run --to /media/d") for p in pat), pat)
@@ -218,7 +223,8 @@ r = subprocess.run([sys.executable, "-I", "-B", KIT + "/test_garage-backup.py",
                     KIT + "/garage-backup"], capture_output=True, text=True, timeout=900)
 want("K51 garage-backup suite passes against the kit's copy", r.stdout.strip().endswith("35/35"), r.stdout[-300:])
 src = open(KIT + "/garage-setup.sh").read()
-want("K52 setup stops if garage-backup is missing from the kit", 'garage-backup is missing from the kit folder' in src)
+want("K52 setup stops if garage-backup or its word list is missing from the kit", 'garage-backup is missing from the kit folder' in src
+     and 'garage-backup-words.txt is missing from the kit folder' in src)
 
 # ---- garage-add-item's own suite
 r = subprocess.run([sys.executable, "-I", "-B", KIT + "/test_garage-add-item.py", KIT],
