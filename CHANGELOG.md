@@ -1,6 +1,85 @@
-# What's new in the Garage kit
+# What's new in the RallyReady Garage kit
 
 Releases add and update files, but never delete any. If a file stops being part of the kit, these notes will say so.
+
+## v1.7 (changes since v1.6.1)
+
+Fewer steps by hand, a way to bring your other devices on, a backup for your Garage, and no quiet hours unless you ask for them.
+
+- **Three new scripts.** `garage-review-setup.sh` gives Review its own Linux login, its own copy of the kit and the hail drop in one run (the kit's one admin step, typed by you). It first checks every kit file against the kit's fingerprint, which you copy from the release page. `garage-connect` connects a login's seats to their bots: Bun and the Discord plugin if they're missing, each token at a hidden prompt, then the start commands. `garage-add-item` writes one page about a device or an account.
+- **A backup for your Garage.** `garage-backup` seals a copy of `~/garage` to a backup key you make yourself, on a drive you name, tests that the copy opens, and gets your files back into a new folder. You make the key yourself, in your own terminal. The tool is built to refuse that step, the test and the restore in a seat's window; that stops a slip, not a seat set on it. The test proves a backup opens and matches its own list, not who made it, so keep the copy you trust on a drive you unplug. See K7-backup-steps.md and the starter guide's new step 12. The kit's own tests now ship with it (`test_*.py`).
+- **A hail drop, so Review can read what it grades.** Review runs on its own login and can't see your home folder, where the Chief's files are. The admin step now makes one shared folder, `/srv/garage-hails`: you and the Chief write there, Review reads there, and nobody else can do either. The Chief copies each file it hails into it, and Review reads and fingerprints the file there. `garage-hash` now refuses a link. v1.6.1 had no such folder: see the note below if you run it.
+- **The installer takes your Sheet's link.** `--board YOUR_SHEET_LINK` writes it into your rules page.
+- **No quiet hours by default.** The crew works at any hour. Add `--quiet 22-06` to the installer if you want silence at night.
+- **A why under each of the four rules,** in the starter guide and on your rules page.
+- **Two new pages to print,** in `pages/`: bring-your-other-tech.html (starter guide step 11) and restart-card.html, a card you fill in by hand.
+- The starter guide's steps 9 and 10 now say to message the Chief, and then Review: a seat only wakes when you message it.
+- The starter guide's steps 4 to 7 and the Discord steps, section 3, now use the new scripts. K5, install/ and LICENSE are unchanged.
+- The starter guide's step 4 now says how to get the kit onto your PC, and the Discord steps have you check for `unzip` as well as `curl` before the connect command.
+
+### Already running v1.6.1?
+One thing to do, and then two that are up to you.
+
+**Make the hail drop by hand,** if Review runs on its own login called `review`. The admin step can't do it for you: it never touches a Review login that already has a Garage. In your own terminal, as you (not as review), type these three lines. They are admin steps, so you type them yourself:
+
+    sudo mkdir -m 2750 /srv/garage-hails
+    sudo chown "$USER:review" /srv/garage-hails
+    sudo chmod 2750 /srv/garage-hails
+
+To check, type `ls -ld /srv/garage-hails`: the line should start `drwxr-s---` and show your login name, then `review`.
+
+Then tell the two seats about it. Add this line to the Chief's file, `~/garage/seats/chief/CLAUDE.md`, under its HAIL SHAPE line:
+
+    - HAIL DROP: Review can't read your home folder. Copy every hailed file into /srv/garage-hails/ first (plain files, never a link), and name that path in the hail.
+
+And as review (`sudo -iu review`), open Review's file, `~/garage/seats/review/CLAUDE.md`, and change step 1 under "What you grade" to read:
+
+    1. Fetch the exact file from the hail drop, /srv/garage-hails/, and compute its sha256 yourself. A hash typed in a row or a chat is a claim, not a fact. A file that is a link, or that is not in the drop: HOLD.
+
+Restart both seats so they read the new line.
+
+Your rules page keeps its quiet hours until you change it. For `garage-add-item`, run `bash garage-add-item` from the new kit folder; it makes `~/garage/items` itself. 
+
+The backup takes three steps of your own, because the installer never touches a Garage that exists:
+1. From the new kit folder, make a second Garage beside yours: `bash garage-setup.sh --name YOURNAME --dir ~/garage-new`. It changes nothing in `~/garage`.
+2. Copy the tool across: `cp ~/garage-new/bin/garage-backup ~/garage/bin/`
+3. Copy each seat's deny lines across, so a seat doesn't run the key steps by a slip. For the Chief: `mkdir -p ~/garage/seats/chief/.claude`, then `cp ~/garage-new/seats/chief/.claude/settings.json ~/garage/seats/chief/.claude/`. Do the same with `navi` and `review` in place of `chief`. If a seat already has a `settings.json` there, don't copy over it: add the two deny lines to it by hand.
+
+Review's login needs nothing for backups: it runs as its own user and can't reach your Garage, your backups or your key. Until step 3 is done, the deny lines aren't there; the tool itself is still built to refuse the key steps in a seat's window. Neither stops a seat that is set on it. Then follow K7-backup-steps.md.
+
+## v1.6.1 (changes since v1.6)
+
+Four small fixes.
+
+- **The starter guide and the Sheet template now agree on sharing.** Share the Sheet with no one. The one exception is a person in the Review seat.
+- The starter guide's "The three seats" now says where Navi keeps the job list: the Work Order tab.
+- `garage-hash` now prints a clean fingerprint for a file whose name holds a backslash or a line break.
+- LICENSE now names the RallyReady authors.
+- README, K6 and install/ are unchanged.
+
+### Already running v1.6?
+Nothing to do. If you want the new `garage-hash`, take it from a fresh run of garage-setup.sh with `--dir ~/garage-new`.
+
+## v1.6 (changes since v1.5r2)
+
+Three new parts from our own garage, and three changes so that a person can sit in the Review seat.
+
+- **A Work Order tab.** Navi keeps the jobs here, ranked, one line each. A seat with nothing to do takes its top Ready line. When it's stuck, it marks the line Blocked and says who can clear it. The tab's first row under the header is a RULES row; the installer writes it for you (`workorder-template.csv`).
+- **A throttle: the Mode cell, G2 on the Work Order.** Type SURGE (the default: the crew keeps going), CRUISE (one job at a time, then it waits for you, which uses less of your Claude plan) or HOLD (each seat finishes what it's doing, then stops). Each seat reads it when it wakes. It's a rule the seats follow; no program enforces it.
+- **A role card at the top of each seat file.** Ten lines: the seat's job, what it may and may never do, what it reads and writes, and what to do when unsure. The installer writes them.
+- Root, Navi's file and the Chief's file now say how to use the Work Order and the Mode cell.
+- Your Sheet now has four tabs. K1 steps 1 and 5, K5 and the README say so.
+- **`~/garage/bin/garage-hash FILE`** prints a file's fingerprint in 8-letter groups, easy to compare by eye. The installer writes it. It reads one file and changes nothing.
+- **The Ledger's columns changed.** "Reasons or conditions" is now three columns: Checked, Found and Conditions. K5 also shows how to make Verdict a dropdown.
+- **K1 has a new section, "A person in the Review seat":** what helps when a bookkeeper or an IT pro grades in place of an AI. We haven't run a Garage this way ourselves yet.
+- **The kit has a name: RallyReady.** It's on the README. Nothing in your garage is renamed: the folder, the seats, the files and the commands are the same.
+- LICENSE, K6 and install/ are unchanged.
+
+### Already running v1.5?
+You don't need to start again.
+1. Add a Work Order tab to your Sheet. Paste in its header and RULES row from K5, and check that G2 reads SURGE.
+2. On the Ledger, rename "Reasons or conditions" to "Checked" and insert two columns after it, "Found" and "Conditions". Old rows stay as they are.
+3. The new Root, seat files and helper come only from a fresh run of garage-setup.sh. It never overwrites, so run it with `--dir ~/garage-new` and compare. Changing your Root is one of the four rules: Review grades it and you say yes.
 
 ## v1.5 (changes since v1.4)
 
