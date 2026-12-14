@@ -1,0 +1,90 @@
+#!/bin/bash
+# garage-add-item v0.1 (RallyReady kit draft; BAY 1 · Crew, 2026-12-13, Work Order 133).
+# Asks the 12 questions for one item on your network or one account, then writes ONE new page,
+#   <garage>/items/<id>.md
+# and adds one line to <garage>/items/INDEX.md. That is all it does.
+# Nothing else: no admin rights, no network, no other file. It never overwrites a page that exists.
+# Names only: an answer that looks like a password, key or token (one unbroken run of 32 or more letters and digits)
+# is refused. Undo: delete the page and its INDEX line.
+# Use:  garage-add-item [--dir ~/garage]     (answers are read one line each, so it also works from a file)
+set -u
+DIR="$HOME/garage"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dir) DIR="${2:-}"; shift 2 ;;
+    *) echo "Use: garage-add-item [--dir FOLDER]"; exit 2 ;;
+  esac
+done
+[ "$(id -u)" != 0 ] || { echo "Stop: run this as yourself, not as root."; exit 2; }
+[ -n "$DIR" ] && [ -d "$DIR" ] && [ ! -L "$DIR" ] || { echo "Stop: $DIR is not your garage folder (run garage-setup.sh first)."; exit 2; }
+ITEMS="$DIR/items"
+[ ! -L "$ITEMS" ] || { echo "Stop: $ITEMS is a link."; exit 2; }
+mkdir -p "$ITEMS" || exit 2
+[ ! -L "$ITEMS/INDEX.md" ] || { echo "Stop: $ITEMS/INDEX.md is a link."; exit 2; }
+
+ask() {  # ask "question" -> REPLY (one line); empty means unknown
+  local a
+  printf '%s\n> ' "$1" >&2
+  IFS= read -r a || a=""
+  a="${a//$'\r'/}"
+  if printf '%s' "$a" | grep -Eq '[A-Za-z0-9+/_=-]{32,}'; then
+    echo "Stop: that answer looks like a password, key or token. Write its NAME only (for example 'wifi password')." >&2
+    echo "Nothing was written." >&2
+    exit 3
+  fi
+  [ ${#a} -le 300 ] || { echo "Stop: keep each answer under 300 characters. Nothing was written." >&2; exit 3; }
+  [ -n "$a" ] || a="[unknown]"
+  REPLY="$a"
+}
+
+ask "1 Short id: lowercase letters, digits and dashes, like 'laptop-sam' or 'router-home'"
+ID="$REPLY"
+[[ "$ID" =~ ^[a-z0-9][a-z0-9-]{1,30}$ ]] || { echo "Stop: the id must be 2-31 of a-z, 0-9 and '-', starting with a letter or digit. Nothing was written."; exit 3; }
+PAGE="$ITEMS/$ID.md"
+[ ! -e "$PAGE" ] && [ ! -L "$PAGE" ] || { echo "Stop: $PAGE already exists. Pick another id, or edit that page. Nothing was written."; exit 3; }
+grep -q "^| $ID |" "$ITEMS/INDEX.md" 2>/dev/null && { echo "Stop: '$ID' is already in INDEX.md. Nothing was written."; exit 3; }
+ask "  Its name, in words (like 'Sam's laptop')"; NAME="$REPLY"
+ask "  Its kind: computer, phone, tablet, router, box (a small always-on computer) or account"
+KIND="$REPLY"
+case "$KIND" in computer|phone|tablet|router|box|account) ;; *) echo "Stop: kind must be one of computer, phone, tablet, router, box, account. Nothing was written."; exit 3 ;; esac
+ask "2 Role: what is it for, in one line?"; F2="$REPLY"
+ask "3 Owner and hands: who owns it, and who may touch it? (for example 'me only' or 'me; the crew may read its disk space')"; F3="$REPLY"
+ask "4 Where: which room, and how it joins (Wi-Fi, cable, phone network; none for an account)"; F4="$REPLY"
+ask "5 Wiring: what it talks to (router, printer, phone, a cloud service), short"; F5="$REPLY"
+ask "6 Keys held: which sign-ins or passwords live on it, by NAME only (for example 'Google sign-in, wifi password')"; F6="$REPLY"
+ask "7 Software: system and version, if you know it (for example 'Windows 11', 'iOS 18')"; F7="$REPLY"
+ask "8 Access: how you reach it (keyboard, app, web page), and anything the crew must never do there"; F8="$REPLY"
+ask "9 Health check: one look that says it works (for example 'it shows on the router app', 'I can sign in')"; F9="$REPLY"
+ask "10 Known problems today, if any"; F10="$REPLY"
+ask "11 Change rule: what needs your yes before anyone changes it"; F11="$REPLY"
+ask "12 Leaving: how you would retire it or take it off your network (sign out, remove from router, wipe)"; F12="$REPLY"
+
+TODAY=$(date +%Y-%m-%d)
+umask 077
+TMP=$(mktemp "$ITEMS/.new-XXXXXX") || exit 2
+{
+  printf '# ITEM %s (%s)\n' "$ID" "$KIND"
+  printf 'Written %s by garage-add-item v0.1, from your answers. Names only: no password, key or code belongs here.\n\n' "$TODAY"
+  printf '1  id and name: %s; %s; kind %s\n' "$ID" "$NAME" "$KIND"
+  printf '2  role: %s\n' "$F2"
+  printf '3  owner and hands: %s\n' "$F3"
+  printf '4  where: %s\n' "$F4"
+  printf '5  wiring: %s\n' "$F5"
+  printf '6  keys held (names only): %s\n' "$F6"
+  printf '7  software: %s\n' "$F7"
+  printf '8  access: %s\n' "$F8"
+  printf '9  health check: %s\n' "$F9"
+  printf '10 known problems: %s\n' "$F10"
+  printf '11 change rule: %s\n' "$F11"
+  printf '12 leaving: %s\n' "$F12"
+} > "$TMP" || { rm -f "$TMP"; exit 2; }
+chmod 600 "$TMP"
+# link() fails if the name exists, so a page that appeared meanwhile is never overwritten
+ln "$TMP" "$PAGE" 2>/dev/null || { rm -f "$TMP"; echo "Stop: $PAGE appeared meanwhile. Nothing was written."; exit 3; }
+rm -f "$TMP"
+if [ ! -s "$ITEMS/INDEX.md" ]; then
+  printf '| id | kind | name | page | added |\n|---|---|---|---|---|\n' >> "$ITEMS/INDEX.md"
+fi
+printf '| %s | %s | %s | %s.md | %s |\n' "$ID" "$KIND" "${NAME//|//}" "$ID" "$TODAY" >> "$ITEMS/INDEX.md"
+echo "Done: $PAGE written, and one line added to $ITEMS/INDEX.md."
+echo "Next: ask Navi to read it ('read item $ID'). The crew does nothing with it until you say what it may do (field 3)."
