@@ -1,0 +1,370 @@
+#!/usr/bin/python3 -I
+"""garage-backup v0.1 r4 DRAFT (BAY 1 · Crew, 2026-12-13; Work Orders 146, 156). In kit v1.7 scripts r5 and later.
+r2 (Crew Chief pre-grade, Board 4167): keygen and test-restore run only in a terminal you type in (F1); the pasted key
+is read with echo off (F2); skip names match in any case (N1); the throwaway keyring sits in $XDG_RUNTIME_DIR, which is
+memory, when it is yours (N2); a STOP says to send only the STOP line, never a screen with a key block.
+r3 (Work Order 156): keygen and test-restore also refuse inside a Claude Code session (CLAUDECODE is set in a
+seat's Bash), so a seat that fakes a terminal with 'script' still stops; the kit's seat settings deny both too.
+r5 (Review, Ledger 543; Work Order 201): words only. The terminal check, the CLAUDECODE check and the deny lines
+stop a slip, not a seat set on it; and test-restore proves a backup opens and matches its own list, not who made
+it. No code changed.
+r4 (Press, Board 4185): 'restore' gets files back, into a new folder you name; it has the same three checks.
+Seals your Garage to the backup key you made, into a folder or drive you name. Runs as you: no sudo, no network.
+
+    garage-backup keygen                 once: makes a key pair in a throwaway keyring, keeps only the PUBLIC half in
+                                         ~/garage/backup-key/, prints the private half ONCE for your password manager
+    garage-backup run --to FOLDER        one sealed backup: FOLDER/garage-backup/run-<time>/garage.tar.gz.gpg + SUMMARY.txt
+    garage-backup test-restore FOLDER/garage-backup/run-<time>
+                                         you paste your private key; every file is checked against the list sealed
+                                         inside the backup. Nothing is written to disk; the throwaway keyring is removed.
+    garage-backup restore FOLDER/garage-backup/run-<time> --into NEWFOLDER
+                                         as test-restore, then writes every file into NEWFOLDER (which must not exist
+                                         yet), each checked by sha256 as it is written. It never writes into ~/garage and
+                                         never overwrites: you copy back what you need by hand. Links are listed, not made.
+Takes: ~/garage (your rules, seat files, items, notes), ~/.claude/settings.json and ~/.claude/CLAUDE.md if they exist.
+Never takes: ~/.claude/channels (bot tokens), ~/.claude/.credentials.json, anything named like a token, key, password
+store or .env, photos, video and audio by type, files over 64 MiB, and links (stored as links, never followed).
+Know this: your seats run as you, so they can read your backup folder and could change files in it. The backup is
+sealed, so they can't read what is inside. But it is sealed to the PUBLIC key, which they can read too, so a seat
+could write a whole new backup and list that pass test-restore. test-restore proves a backup opens and matches its
+own list, not who made it. Trust the copy on a drive you unplug, and read your rules and settings.json before you
+copy them back. The terminal and seat checks below stop a slip, not a seat set on it.
+"""
+import fnmatch, hashlib, io, os, stat, subprocess, sys, tarfile, tempfile, termios, time
+
+HOME = os.path.expanduser("~")
+G = os.path.join(HOME, "garage")
+KEYDIR = os.path.join(G, "backup-key")
+PUB, FPR = os.path.join(KEYDIR, "public-key.asc"), os.path.join(KEYDIR, "fingerprint.txt")
+SOURCES = [G, os.path.join(HOME, ".claude", "settings.json"), os.path.join(HOME, ".claude", "CLAUDE.md")]
+NEVER = [os.path.join(HOME, ".claude", "channels"), os.path.join(HOME, ".claude", ".credentials.json")]
+NEVER_NAMES = ["*.token", "token", ".env", ".env.*", "*_ed25519", "*_ed25519.pub", "id_rsa*", "id_ecdsa*", "*.pem", "*.key",
+               "*credentials*", "*secret*", "*.kdbx", "*.gpg", "*.p12", "*.pfx", ".git",
+               "*.jpg", "*.jpeg", "*.png", "*.gif", "*.heic", "*.webp", "*.tif", "*.tiff", "*.raw", "*.dng",
+               "*.mp4", "*.mov", "*.m4v", "*.avi", "*.mkv", "*.webm", "*.mp3", "*.m4a", "*.wav", "*.flac", "*.ogg"]
+FILE_MAX = 64 * 1024 * 1024
+MANIFEST = ".garage-backup/MANIFEST.sha256"
+LOCALE = "en_US.UTF-8"                    # a key imported under C/POSIX fails to decrypt on gpg 2.4 (tower, 12/13)
+GPG = "/usr/bin/gpg"
+USAGE = ("use: garage-backup keygen | run --to FOLDER | test-restore FOLDER/garage-backup/run-<time> | "
+         "restore FOLDER/garage-backup/run-<time> --into NEWFOLDER")
+
+
+class Stop(Exception):
+    pass
+
+
+def gpg_env():
+    names = subprocess.run(["/usr/bin/locale", "-a"], capture_output=True, text=True).stdout.split()
+    if LOCALE.lower().replace("-", "") not in [n.lower().replace("-", "") for n in names]:
+        raise Stop("the en_US.UTF-8 locale is missing; add it first: sudo locale-gen en_US.UTF-8 (an admin step, yours)")
+    env = dict((k, v) for k, v in os.environ.items() if k not in ("LANG", "LANGUAGE") and not k.startswith("LC_"))
+    env["LANG"] = LOCALE
+    return env
+
+
+def need_tty():
+    """F1: a step that shows or takes the private key runs only where a person types: a seat's Bash has no terminal."""
+    if os.environ.get("CLAUDECODE"):
+        raise Stop("this step shows or takes your private key, and this is a Claude seat: run it in your own terminal")
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise Stop("this step shows or takes your private key, so it runs only in a terminal you type in yourself, "
+                   "never from a Claude seat or a script")
+
+
+def read_hidden():
+    """F2: read the pasted key with echo off, so it never sits on the screen."""
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    new = termios.tcgetattr(fd)
+    new[3] &= ~(termios.ECHO | termios.ECHONL)
+    try:
+        termios.tcsetattr(fd, termios.TCSADRAIN, new)
+        return sys.stdin.buffer.read()
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+
+def keyring(prefix):
+    """N2: the throwaway keyring goes in $XDG_RUNTIME_DIR (memory) when it is a real folder of ours, else the temp dir."""
+    rt = os.environ.get("XDG_RUNTIME_DIR", "")
+    base = None
+    if rt and os.path.isabs(rt) and os.path.isdir(rt) and not os.path.islink(rt):
+        st = os.stat(rt)
+        if st.st_uid == os.getuid() and not st.st_mode & 0o077:
+            base = rt
+    return tempfile.mkdtemp(prefix=prefix, dir=base)
+
+
+def under(p, prefixes):
+    return any(p == x or p.startswith(x.rstrip("/") + "/") for x in prefixes)
+
+
+def skip_name(n):
+    return any(fnmatch.fnmatchcase(n.lower(), pat) for pat in NEVER_NAMES)   # N1: .ENV, ID_RSA, MySecret too
+
+
+def walk():
+    for src in SOURCES:
+        if not os.path.lexists(src) or under(src, NEVER):
+            continue
+        if os.path.islink(src) or not os.path.isdir(src):
+            yield src
+            continue
+        for d, dirs, files in os.walk(src, followlinks=False):
+            keep = sorted(x for x in dirs if not skip_name(x) and not under(os.path.join(d, x), NEVER))
+            for x in keep:                    # a linked folder is kept as a link, never walked into
+                if os.path.islink(os.path.join(d, x)):
+                    yield os.path.join(d, x)
+            dirs[:] = [x for x in keep if not os.path.islink(os.path.join(d, x))]
+            for f in sorted(files):
+                p = os.path.join(d, f)
+                if not skip_name(f) and not under(p, NEVER):
+                    yield p
+
+
+def drop(home):
+    subprocess.run(["/usr/bin/gpgconf", "--homedir", home, "--kill", "all"], capture_output=True)
+    subprocess.run(["/usr/bin/rm", "-rf", "--one-file-system", "--", home], capture_output=True)
+
+
+def keygen():
+    if os.path.lexists(PUB) or os.path.lexists(FPR):
+        raise Stop("a backup key exists already (%s); nothing changed. If you never made one, stop: someone else did, and a backup sealed to it is theirs to open" % KEYDIR)
+    if not os.path.isdir(G):
+        raise Stop("~/garage is missing; run garage-setup.sh first")
+    need_tty()
+    env = gpg_env()
+    home = keyring("gbk-keygen-")
+    try:
+        g = [GPG, "--homedir", home, "--batch", "--pinentry-mode", "loopback", "--passphrase", ""]
+        if subprocess.run(g + ["--quick-gen-key", "garage backup <backup@garage.invalid>", "future-default", "default",
+                               "never"], capture_output=True, env=env).returncode:
+            raise Stop("gpg could not make the key; nothing changed")
+        cols = subprocess.run(g + ["--with-colons", "--list-keys"], capture_output=True, text=True, env=env).stdout
+        fpr = [l.split(":")[9] for l in cols.splitlines() if l.startswith("fpr:")][0]
+        pub = subprocess.run(g + ["--armor", "--export", fpr], capture_output=True, text=True, env=env).stdout
+        sec = subprocess.run(g + ["--armor", "--export-secret-keys", fpr], capture_output=True, text=True, env=env).stdout
+        if "PUBLIC KEY BLOCK" not in pub or "PRIVATE KEY BLOCK" not in sec:
+            raise Stop("gpg could not export the key; nothing changed")
+        os.makedirs(KEYDIR, mode=0o700, exist_ok=True)
+        for path, text in ((PUB, pub), (FPR, fpr + "\n")):
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+            with os.fdopen(fd, "w") as f:
+                f.write(text)
+        print("Put the block below in your password manager NOW, as a note named 'garage backup key'. It is shown once")
+        print("and kept nowhere on this computer. Without it no backup can be opened. Then clear this screen.")
+        sys.stdout.write(sec)
+        print("RESULT: key made; public half in %s; fingerprint %s" % (KEYDIR, fpr))
+        return 0
+    finally:
+        drop(home)
+
+
+def target_dir(to):
+    t = os.path.realpath(to)
+    if not os.path.isdir(to) or os.path.islink(to):
+        raise Stop("--to must be a folder that exists (not a link)")
+    if under(t, [os.path.realpath(G), os.path.realpath(os.path.join(HOME, ".claude"))]):
+        raise Stop("--to can't be inside what is backed up (~/garage or ~/.claude)")
+    base = os.path.join(t, "garage-backup")
+    try:
+        os.mkdir(base, 0o700)
+    except FileExistsError:
+        pass
+    if os.path.islink(base) or not os.path.isdir(base):
+        raise Stop("%s must be a folder, not a link" % base)
+    return base
+
+
+def run(to):
+    for p in (PUB, FPR):
+        if not os.path.isfile(p) or os.path.islink(p):
+            raise Stop("no backup key yet: run 'garage-backup keygen' first")
+    fpr = open(FPR).read().split()[0]
+    base = target_dir(to)
+    name = "run-" + time.strftime("%Y%m%d-%H%M%S")
+    rd = os.path.join(base, name)
+    try:
+        os.mkdir(rd, 0o700)
+    except FileExistsError:
+        raise Stop("a run with that name exists; wait a second and run again")
+    home = keyring("gbk-run-")
+    try:
+        g = [GPG, "--batch", "--homedir", home]
+        if subprocess.run(g + ["--import", PUB], capture_output=True).returncode:
+            raise Stop("gpg could not read the public key")
+        if subprocess.run(g + ["--list-secret-keys", "--with-colons"], capture_output=True, text=True).stdout.strip():
+            raise Stop("the key file holds a PRIVATE key; only the public half belongs here")
+        buf, manifest, n, skipped = io.BytesIO(), [], 0, 0
+        with tarfile.open(fileobj=buf, mode="w:gz", format=tarfile.PAX_FORMAT) as tar:
+            for p in walk():
+                st = os.lstat(p)
+                arc = os.path.relpath(p, HOME)
+                if stat.S_ISLNK(st.st_mode):
+                    tar.addfile(tar.gettarinfo(p, arcname=arc))
+                    n += 1
+                    continue
+                if not stat.S_ISREG(st.st_mode) or st.st_size > FILE_MAX or "\n" in arc:
+                    skipped += 1
+                    continue
+                with open(p, "rb") as f:
+                    data = f.read(FILE_MAX + 1)
+                ti = tar.gettarinfo(p, arcname=arc)
+                ti.size = len(data)
+                tar.addfile(ti, io.BytesIO(data))
+                manifest.append("%s  %s" % (hashlib.sha256(data).hexdigest(), arc))
+                n += 1
+            body = ("\n".join(manifest) + "\n").encode()
+            mi = tarfile.TarInfo(MANIFEST)
+            mi.size, mi.mode, mi.mtime = len(body), 0o600, int(time.time())
+            tar.addfile(mi, io.BytesIO(body))
+        out = os.path.join(rd, "garage.tar.gz.gpg")
+        r = subprocess.run(g + ["--trust-model", "always", "--encrypt", "-r", fpr, "--output", out], input=buf.getvalue(),
+                           capture_output=True)
+        if r.returncode:
+            raise Stop("gpg could not seal the backup (the run folder holds a broken file; nothing else changed)")
+        ash = hashlib.sha256(open(out, "rb").read()).hexdigest()
+        summary = "run %s\nfiles %d\nregular %d\nskipped %d\narchive sha256 %s\nrecipient %s\n" % (
+            name, n, len(manifest), skipped, ash, fpr)
+        fd = os.open(os.path.join(rd, "SUMMARY.txt"), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(summary)
+        sys.stdout.write(summary)
+        print("RESULT: backup %s sealed in %s (%d entries, %d skipped). Run test-restore on it once." % (name, rd, n, skipped))
+        return 0
+    finally:
+        drop(home)
+
+
+def open_run(rd):
+    rd = rd.rstrip("/")
+    if not os.path.basename(rd).startswith("run-") or os.path.islink(rd) or not os.path.isdir(rd):
+        raise Stop("give a run folder: FOLDER/garage-backup/run-<time>")
+    try:
+        w = dict(l.split(" ", 1) for l in open(os.path.join(rd, "SUMMARY.txt")).read().splitlines() if " " in l)
+        a = open(os.path.join(rd, "garage.tar.gz.gpg"), "rb").read()
+    except OSError:
+        raise Stop("the run folder is missing its summary or its archive")
+    recorded = w.get("archive", "").split()
+    if not recorded or hashlib.sha256(a).hexdigest() != recorded[-1]:
+        raise Stop("the archive is not the one this run wrote (changed since): not opened")
+    return w, a
+
+
+def unseal(a):
+    """Asks for the private key (echo off), opens the archive in memory. Returns ({name: bytes}, manifest, [link names])."""
+    need_tty()
+    env = gpg_env()                                   # before the keyring folder exists
+    home = keyring("gbk-restore-")
+    try:
+        print("Paste your PRIVATE key block from your password manager, then Enter and Ctrl-D. Nothing shows as you "
+              "paste: that is on purpose.", flush=True)
+        key = read_hidden()
+        g = [GPG, "--homedir", home, "--batch", "--pinentry-mode", "loopback", "--passphrase", ""]
+        if subprocess.run(g + ["--import"], input=key, env=env, capture_output=True).returncode:
+            raise Stop("gpg could not import the key")
+        key = None
+        r = subprocess.run(g + ["--decrypt"], input=a, env=env, capture_output=True)
+        if r.returncode:
+            raise Stop("the backup did not open with that key")
+        files, manifest, links = {}, None, []
+        with tarfile.open(fileobj=io.BytesIO(r.stdout), mode="r:gz") as tar:
+            for m in tar:
+                if m.isreg():
+                    data = tar.extractfile(m).read()
+                    if m.name == MANIFEST:
+                        manifest = data.decode()
+                    else:
+                        files[m.name] = data
+                else:
+                    links.append(m.name)
+    except tarfile.TarError:
+        raise Stop("the backup opened but did not unpack")
+    finally:
+        drop(home)
+    if manifest is None:
+        raise Stop("the backup holds no file list")
+    return files, manifest, links
+
+
+def compare(w, files, manifest, links):
+    want = dict((l[66:], l[:64]) for l in manifest.splitlines() if len(l) > 66)
+    got = dict((k, hashlib.sha256(v).hexdigest()) for k, v in files.items())
+    bad = sum(1 for k, v in want.items() if got.get(k) != v) + sum(1 for k in got if k not in want)
+    return want, bad, bad == 0 and len(got) + len(links) == int(w.get("files", "-1"))
+
+
+def test_restore(rd):
+    w, a = open_run(rd)
+    files, manifest, links = unseal(a)
+    want, bad, ok = compare(w, files, manifest, links)
+    print("RESTORE %s: %d of %d files equal by sha256, %d links" % ("PASS" if ok else "FAIL", len(want) - bad, len(want), len(links)))
+    return 0 if ok else 1
+
+
+def safe_name(n):
+    parts = n.split("/")
+    return n and not n.startswith("/") and all(p not in ("", ".", "..") for p in parts) and "\0" not in n
+
+
+def restore(rd, into):
+    into = os.path.abspath(into)
+    parent = os.path.dirname(into)
+    if os.path.lexists(into):
+        raise Stop("--into must be a NEW folder; %s exists already (nothing is ever overwritten)" % into)
+    if not os.path.isdir(parent) or os.path.islink(parent):
+        raise Stop("the folder that would hold %s must exist and not be a link" % into)
+    if under(os.path.realpath(parent), [os.path.realpath(G), os.path.realpath(os.path.join(HOME, ".claude"))]):
+        raise Stop("--into can't be inside ~/garage or ~/.claude: restore beside them, then copy back by hand")
+    w, a = open_run(rd)
+    files, manifest, links = unseal(a)
+    want, bad, ok = compare(w, files, manifest, links)
+    if not ok:
+        print("RESTORE FAIL: %d of %d files equal by sha256: nothing written" % (len(want) - bad, len(want)))
+        return 1
+    if not all(safe_name(n) for n in list(files) + links):
+        raise Stop("a name in the backup is not a plain relative path: nothing written")
+    os.mkdir(into, 0o700)                     # ours, new: only folders this run makes are ever under it
+    for n in sorted(files):
+        d = into
+        for part in n.split("/")[:-1]:
+            d = os.path.join(d, part)
+            if not os.path.isdir(d) or os.path.islink(d):
+                os.mkdir(d, 0o700)
+        p = os.path.join(into, n)
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(files[n])
+        if hashlib.sha256(open(p, "rb").read()).hexdigest() != want[n]:
+            raise Stop("%s did not read back equal after writing; stop and keep the backup" % n)
+    for n in links:
+        print("not made (a link): %s" % n)
+    print("RESTORE WROTE %d files into %s, each equal by sha256 to the sealed list; %d links listed, not made. "
+          "Copy back what you need by hand." % (len(files), into, len(links)))
+    return 0
+
+
+def main(argv):
+    if os.geteuid() == 0:
+        print("STOP: run garage-backup as yourself, not with sudo.")
+        return 2
+    os.umask(0o077)
+    try:
+        if argv[1:] == ["keygen"]:
+            return keygen()
+        if len(argv) == 4 and argv[1:3] == ["run", "--to"]:
+            return run(argv[3])
+        if len(argv) == 3 and argv[1] == "test-restore":
+            return test_restore(argv[2])
+        if len(argv) == 5 and argv[1] == "restore" and argv[3] == "--into":
+            return restore(argv[2], argv[4])
+        raise Stop(USAGE)
+    except Stop as e:
+        print("STOP: %s" % e)
+        print("If you ask for help, send only the STOP line, never a screen that shows a key block.")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
