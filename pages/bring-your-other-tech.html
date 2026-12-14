@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bring your other tech · RallyReady Garage kit</title>
+<style>
+  :root{--navy:#13213A;--slate:#3B4E6E;--muted:#6E7A90;--paper:#EDE6D6;--sand:#C9C2B3;--orange:#E8731A;--green:#3FA36B}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--sand);font-family:'Barlow',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--navy);font-size:13.5px;line-height:1.4}
+  .page{max-width:8.5in;margin:24px auto;background:var(--paper);padding:0.5in 0.55in}
+  h1,h2,th,.brand,.draft,td.n,.rule b.t,.steps b{font-family:'Barlow Condensed','Roboto Condensed','Arial Narrow',sans-serif;letter-spacing:.02em}
+  header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid var(--navy);padding-bottom:8px;margin-bottom:10px}
+  .brand{font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:.12em;color:var(--slate)}
+  h1{margin:2px 0 0;font-size:34px;line-height:1;text-transform:uppercase}
+  .draft{font-weight:700;text-transform:uppercase;font-size:12px;color:var(--paper);background:var(--slate);padding:3px 8px;border-radius:2px;white-space:nowrap}
+  .lead{font-size:15px;margin:0 0 10px}
+  .rule{border-left:5px solid var(--orange);background:#fff8ef;padding:8px 12px;margin-bottom:10px}
+  .rule b.t{display:block;text-transform:uppercase;font-size:16px}
+  h2{font-size:17px;text-transform:uppercase;margin:12px 0 4px}
+  table{width:100%;border-collapse:collapse;background:#fff}
+  th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--sand);vertical-align:top}
+  th{text-transform:uppercase;font-size:12.5px;background:var(--navy);color:var(--paper)}
+  td.n{font-weight:700;color:var(--green);width:22px;font-size:16px}
+  td.k{width:118px;font-weight:600}
+  td.k small{display:block;font-weight:400;color:var(--muted);font-size:11.5px}
+  .steps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .steps div{background:#fff;border-top:4px solid var(--green);padding:6px 9px;font-size:12.5px}
+  .steps b{display:block;text-transform:uppercase;font-size:14px}
+  code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;background:#eef0f4;padding:0 3px}
+  .note{font-size:12px;color:var(--muted);margin:8px 0 0}
+  footer{margin-top:10px;border-top:1px solid var(--sand);padding-top:6px;font-size:11px;color:var(--muted);display:flex;justify-content:space-between}
+  @media print{body{background:none;font-size:12.5px;line-height:1.34}.page{margin:0;max-width:none;padding:0.3in 0.4in;zoom:0.92}@page{size:letter;margin:0}}
+</style>
+</head>
+<body>
+<div class="page">
+<header>
+  <div>
+    <div class="brand">RallyReady · Garage kit</div>
+    <h1>Bring your other tech</h1>
+  </div>
+  <span class="draft">Garage kit v1.7</span>
+</header>
+
+<p class="lead">Your crew starts on one computer. The router, the phones and the other computers in the house can join the Garage too, one at a time. Joining means the crew knows the thing exists and what the rules for it are.</p>
+
+<div class="rule"><b class="t">Adding a device gives the crew no access to it</b>
+It writes one page about the device, and that is all. The crew gets no sign-in, no password and no key. The page says what the crew may do there, and unless you write otherwise the answer is nothing. Anything more needs your yes, as with the kit's four rules.</div>
+
+<h2>What to bring on, in this order</h2>
+<table>
+<tr><th></th><th>What</th><th>What the crew will do</th><th>What it won't</th><th>Taking it off again</th></tr>
+<tr><td class="n">1</td><td class="k">Your router<small>first: every other page points at it</small></td><td>Read the list of connected devices that you copy from the router's app. Names only.</td><td>Log in to the router, or change a setting on it.</td><td>You reset it yourself. Keep its page as history.</td></tr>
+<tr><td class="n">2</td><td class="k">Your accounts<small>Google, Discord, your password manager</small></td><td>Nothing. The page records who owns the account and how you'd get back in.</td><td>Hold a password, a code or a recovery key. The page never stores one either.</td><td>Close the account or hand it over. Mark its page retired.</td></tr>
+<tr><td class="n">3</td><td class="k">An always-on box<small>a Raspberry Pi, an old laptop</small></td><td>Nothing yet. A later kit can give it a job, and then the box fetches its own work. Nothing is pushed to it.</td><td>Hold your Claude sign-in or your keys unless its page says so.</td><td>Power it off, wipe its card or disk, and remove it from the router.</td></tr>
+<tr><td class="n">4</td><td class="k">Phones and tablets</td><td>Nothing. Your phone is your remote: you talk to the crew from it.</td><td>Act on your phone, or keep a crew key on it.</td><td>From another device, sign it out of Discord, Google and your password manager.</td></tr>
+<tr><td class="n">5</td><td class="k">Other computers<small>laptops and desktops</small></td><td>Nothing until its page says so. Then only checks that you run and paste back, like free disk space or updates waiting.</td><td>Run a seat there, keep a seat's keys there, or sign in to it.</td><td>Sign out of your accounts on it, remove it from the router's list, then delete its page and its line.</td></tr>
+</table>
+
+<h2>How to add one</h2>
+<div class="steps">
+  <div><b>1 · Make the list</b>Open your router's app and copy the names of what is connected. Leave out addresses and serial numbers.</div>
+  <div><b>2 · Answer 12 questions</b>Run <code>~/garage/bin/garage-add-item</code>. It asks what the thing is, who may touch it and how it would leave.</div>
+  <div><b>3 · Hear it back</b>Ask Navi: "read item" and the short name you gave it. Fix anything that sounds wrong.</div>
+  <div><b>4 · Stop there</b>One a day is plenty. To undo one, delete its page and its line in the index.</div>
+</div>
+
+<p class="note">The crew doesn't scan your network: you make the list. If you see a device you don't know, look it up in the router's app yourself. The add command runs as you, uses no admin rights and no network, never overwrites a page, and refuses an answer that looks like a password or a key. Write the name of a password, never the password.</p>
+
+<footer><span>RallyReady · You race. AI works.</span><span>Garage kit v1.7 · starter guide, step 11</span></footer>
+</div>
+</body>
+</html>
