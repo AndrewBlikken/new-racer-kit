@@ -2,6 +2,28 @@
 
 Releases add and update files, but never delete any. If a file stops being part of the kit, these notes will say so.
 
+## v1.7.1 (changes since v1.7)
+
+One change: a backup opens with eight words, not a key block.
+
+- **A recovery phrase in place of the key block.** `garage-backup keygen` now makes eight plain words, shows them once and asks for them back, so you know your note is right before anything depends on it. Press Ctrl-C while the words are on screen and the tool clears them and keeps nothing. In v1.7 it showed a long private key block to copy into your password manager, and one lost line broke it. The words are the whole secret. Each backup folder now carries its own locked key and a `RESTORE.txt`, so a backup opens on any computer that has gpg and your words.
+- **New: `garage-backup check-phrase`.** It proves in seconds that your saved words open a backup.
+- **New file: `garage-backup-words.txt`,** the 8,192 words the phrase is drawn from. The list was checked by hand and against a deny list. The installer copies it to `~/garage/bin`. The tool checks the list's fingerprint and stops if it isn't the kit's.
+- Each seat's settings now deny `check-phrase` too, beside `keygen` and the restore steps. As before, that stops a slip, not a seat set on it.
+- The Backup steps (K7) are rewritten for the phrase and have four sections. The starter guide's step 12, the README's file table and the restart card's backup line now say "recovery phrase".
+- Two new test files: `test_garage-backup-v0.2.py` and `test_kit-v1.7.1.py`. `test_kit-v1.7.py` now holds the same test as `test_kit-v1.7.1.py`, so no test in the kit is out of date.
+- K5, K6, install/, `garage-connect`, `garage-add-item`, `garage-review-setup.sh`, `bring-your-other-tech.html` and LICENSE are unchanged.
+
+### Already running v1.7?
+The installer never touches a Garage that exists, so the new backup takes steps of your own.
+
+1. From the new kit folder, make a second Garage beside yours: `bash garage-setup.sh --name YOURNAME --dir ~/garage-new`. It changes nothing in `~/garage`.
+2. Copy the tool and its word list across: `cp ~/garage-new/bin/garage-backup ~/garage-new/bin/garage-backup-words.txt ~/garage/bin/`
+3. Give each seat the new deny line. In `~/garage/seats/chief/.claude/settings.json`, add `"Bash(*garage-backup*check-phrase*)"` beside the two lines that are there. Do the same for `navi` and `review`. If you never changed those files, you can copy each one from `~/garage-new/seats/` in place of editing it.
+4. **If you made a backup key under v1.7,** it still works, and so does every backup made with it: `run` still seals to it, and `test-restore` and `restore` still ask for the pasted key block. To move to a phrase, move the old key aside (`mv ~/garage/backup-key ~/garage/backup-key-v1.7`), then follow K7-backup-steps.md from section 1. Keep the old key block in your password manager for as long as you keep the old backups.
+
+If you never made a backup key, do steps 1 to 3, then follow K7-backup-steps.md.
+
 ## v1.7 (changes since v1.6.1)
 
 Fewer steps by hand, a way to bring your other devices on, a backup for your Garage, and no quiet hours unless you ask for them.
