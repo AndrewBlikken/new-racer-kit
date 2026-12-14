@@ -14,9 +14,12 @@
 #   workorder-template.csv  the Work Order's columns and its RULES row (tab "Work Order"; G2 is the Mode cell)
 #   bin/garage-hash         prints a file's fingerprint in 8-letter groups, for comparing by eye
 #   bin/garage-add-item     asks 12 questions about one device or account and writes its page (v1.7)
-#   bin/garage-backup       seals ~/garage to the backup key you make; keygen, test-restore and restore refuse outside
-#                           a terminal you type in (a check that stops a slip, not a seat set on it)
-#   seats/*/.claude/settings.json   each seat's deny lines against garage-backup keygen, test-restore and restore
+#   bin/garage-backup       seals ~/garage to the backup key you make, locked by an eight-word recovery phrase (v1.7.1);
+#                           keygen, check-phrase, test-restore and restore refuse outside a terminal you type in
+#                           (a check that stops a slip, not a seat set on it)
+#   bin/garage-backup-words.txt   the 8192 words the phrase is drawn from (v1.7.1)
+#   seats/*/.claude/settings.json   each seat's deny lines against garage-backup keygen, check-phrase, test-restore
+#                           and restore
 #                           (they stop a slip, not a seat set on it)
 #   items/                  one page per device or account, and items/INDEX.md (v1.7)
 #   SETUP-NOTES.txt         what this made, each file's sha256, and your next steps
@@ -41,6 +44,7 @@ done
 [ -z "$BOARD" ] || [[ "$BOARD" =~ ^https://docs\.google\.com/spreadsheets/d/[A-Za-z0-9_-]{20,80}(/[A-Za-z0-9_/#=?\&.-]{0,120})?$ ]] || { echo "STOP: --board must be your Sheet's link (https://docs.google.com/spreadsheets/d/...)"; exit 2; }
 [ -f "$KIT/garage-add-item" ] || { echo "STOP: garage-add-item is missing from the kit folder $KIT"; exit 2; }
 [ -f "$KIT/garage-backup" ] || { echo "STOP: garage-backup is missing from the kit folder $KIT"; exit 2; }
+[ -f "$KIT/garage-backup-words.txt" ] || { echo "STOP: garage-backup-words.txt is missing from the kit folder $KIT"; exit 2; }
 [ "$DIR" = "$HOME/garage" ] || echo "note: garage-backup backs up ~/garage only; with --dir elsewhere, it finds nothing to seal."
 [ "$(id -u)" != 0 ] || { echo "STOP: run this as yourself, not with sudo"; exit 2; }
 [ -e "$DIR" ] && { echo "STOP: $DIR already exists; nothing changed (move it aside or pick --dir)"; exit 1; }
@@ -230,8 +234,11 @@ cp "$KIT/garage-add-item" "$DIR/bin/garage-add-item"
 chmod 755 "$DIR/bin/garage-add-item"
 cp "$KIT/garage-backup" "$DIR/bin/garage-backup"
 chmod 755 "$DIR/bin/garage-backup"
-# Seat deny lines (r5): the private key is shown at keygen and typed at test-restore and restore, so seats are told
-# not to run those steps ('*restore*' covers both restore forms).
+# v1.7.1 (Work Order 273): garage-backup v0.2 draws the recovery phrase from this list; it checks the list's sha256.
+cp "$KIT/garage-backup-words.txt" "$DIR/bin/garage-backup-words.txt"
+chmod 644 "$DIR/bin/garage-backup-words.txt"
+# Seat deny lines (r5; v1.7.1 adds check-phrase): the recovery phrase is shown at keygen and typed at check-phrase,
+# test-restore and restore, so seats are told not to run those steps ('*restore*' covers both restore forms).
 # The tool refuses without a terminal and inside a seat as well; these lines are the third check. All three stop a
 # slip, not a seat set on it (Review, Ledger 543): your seats run as you.
 for s in chief navi review; do
@@ -241,6 +248,7 @@ for s in chief navi review; do
   "permissions": {
     "deny": [
       "Bash(*garage-backup*keygen*)",
+      "Bash(*garage-backup*check-phrase*)",
       "Bash(*garage-backup*restore*)"
     ]
   }
@@ -263,7 +271,8 @@ done
   echo "  4 Connect: bash garage-connect --owner YOUR_DISCORD_ID, as you and again as review. Then start each seat."
   echo "  5 Say hello to NAVI and give it your first goal. Add your other devices with ~/garage/bin/garage-add-item."
   echo "  6 Backups, in your own terminal (never a seat's window): ~/garage/bin/garage-backup keygen, once;"
-  echo "    then garage-backup run --to YOUR_DRIVE, and garage-backup test-restore on that run."
+  echo "    save its eight words in your password manager; then garage-backup run --to YOUR_DRIVE, and"
+  echo "    garage-backup test-restore on that run."
   echo
   echo "Undo: delete the folder $DIR"
 } > "$DIR/SETUP-NOTES.txt"
