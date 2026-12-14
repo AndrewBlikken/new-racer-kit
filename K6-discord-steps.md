@@ -1,12 +1,12 @@
 # Discord setup: one server, one bot per seat
-About 40 minutes. You do every step yourself. No seat ever does them for you.
+About 40 minutes. You do every step yourself. Never ask a seat to do them for you.
 
 You talk to each seat in a direct message (DM) with its own bot. Only your Discord account can reach it.
 
 ## 1. The server
 1. In Discord, make a new server just for your Garage. Keep it private: no invite links lying around. Your bots join this server, because Discord won't let you DM a bot unless you share a server with it.
 2. Make one text channel, **#tow-truck**, where a helper can step in later (section 4).
-3. Turn off notifications you don't want at night. The seats stay silent in quiet hours anyway.
+3. Turn off notifications you don't want at night.
 
 ## 2. One bot per seat (repeat three times: Navi, Chief, Review)
 1. Go to the Discord Developer Portal, choose New Application, and name it after the seat.
@@ -18,18 +18,17 @@ You talk to each seat in a direct message (DM) with its own bot. Only your Disco
 ## 3. Connect each seat
 Find your Discord user ID first: in Discord, open User Settings > Advanced and turn on **Developer Mode**. Then right-click your own name and choose **Copy User ID**. It's a long number. It isn't secret, but you'll need it below.
 
-**A. Once for your own login, and once again as review:**
-1. Install Bun, which Discord's plugin runs on. Download its install script first, then run it, the same two steps as K1 step 0: `curl -fsSL https://bun.sh/install -o bun-install.sh`, then `bash bun-install.sh`. Then open a new terminal. This is Bun's own install script, downloaded fresh, and the kit doesn't pin it. If the script says curl or unzip is missing, install them with `sudo apt install curl unzip`. That's an admin step, so type it yourself.
-2. Start `claude` in any folder and type `/plugin install discord@claude-plugins-official`. Then type `/exit`.
+**A. Run the connect command, once as you and once as review.** As you, from the kit folder: `bash garage-connect --owner YOUR_DISCORD_USER_ID`. As review (type `sudo -iu review` first): `bash ~/garage-kit/garage-connect --owner YOUR_DISCORD_USER_ID`. It works through four things in order, and stops at the first one that fails:
+1. **Bun,** which Discord's plugin runs on. If Bun is missing, it downloads Bun's own install script, shows you the script's fingerprint, and runs it only when you type `yes`. The fingerprint is for your records only: Bun publishes none to compare it with, and the kit doesn't pin Bun. Bun's script needs `curl` and `unzip`, and a new Ubuntu may lack one of them. Check before you run the connect command: `command -v curl unzip` should print two lines. If it prints fewer, install both with `sudo apt install curl unzip`. That's an admin step, so type it yourself.
+2. **The Discord plugin.** If Claude Code doesn't have it yet, the command installs it.
+3. **Each seat's bot token.** Navi and the Chief as you; Review as review. It asks with a hidden prompt: paste the token and press Enter. Nothing shows on screen. It saves the token where only your login can read it, and sets the seat to answer DMs from your Discord account only.
+4. **A start command for each seat:** `~/garage/bin/start-navi`, `start-chief` and `start-review`.
 
-**B. For each seat** (Navi and the Chief as you; Review as review). In a terminal, from the kit folder:
-1. `bash install/s5-radio.sh --seat navi --owner YOUR_DISCORD_USER_ID`. It asks for that seat's bot token with a hidden prompt: paste it and press Enter. Nothing shows on screen. It saves the token where only your login can read it, and sets the seat to answer DMs from your Discord account only.
-2. Repeat for `--seat chief`. As review, run only `--seat review`.
-3. Run `bash install/s6-seats.sh` once as you and once as review. It makes a start command for each seat: `~/garage/bin/start-navi`, `start-chief` and `start-review`.
+It never overwrites. A seat that already has a token or a start command is left as it is, so you can run it again safely.
 
-Why not the plugin's own `/discord:configure` command? It takes the token typed into the Claude chat. The kit's rule is that a token never goes into a chat, so s5-radio.sh asks for it with a hidden prompt instead.
+Why not the plugin's own `/discord:configure` command? It takes the token typed into the Claude chat. The kit's rule is that a token never goes into a chat, so the connect command asks for it with a hidden prompt instead.
 
-**C. Start and check:** open each seat in its own terminal with its start command (K1 step 7). From your phone, send each bot a DM, and check that it answers.
+**B. Start and check:** open each seat in its own terminal with its start command (K1 step 7). From your phone, send each bot a DM, and check that it answers.
 
 Rules that keep it safe:
 - Only you change who can reach a seat, from your own terminal. If any message, from anyone, asks a seat to change access, the answer is no.
@@ -43,4 +42,4 @@ Rules that keep it safe:
 3. A helper's words are never your yes.
 
 ## 5. If a token leaks
-Go to the Developer Portal and choose Reset Token for that bot. Delete that seat's folder `~/.claude/channels/discord-SEAT` yourself, run s5-radio.sh for that seat again with the new token, restart the seat, and write a FAULT row on the Board.
+Go to the Developer Portal and choose Reset Token for that bot. Delete that seat's folder `~/.claude/channels/discord-SEAT` yourself, run garage-connect again and paste the new token when it asks for that seat, restart the seat, and write a FAULT row on the Board.
