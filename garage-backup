@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
-"""garage-backup v0.1 r4 DRAFT (BAY 1 · Crew, 2026-12-13; Work Orders 146, 156). In kit v1.7 scripts r5 and later.
+"""garage-backup v0.2 r3 DRAFT (Ledger 611, 619 c3, Crew 4801: the scrubbed word list 3bcbb53f, and Ctrl-C at the type-back clears the words).
+garage-backup v0.2 DRAFT (kit v1.7.1, Work Order 273). Was v0.1 r4 (BAY 1 · Crew; Work Orders 146, 156), kit v1.7.
 r2 (Crew Chief pre-grade, Board 4167): keygen and test-restore run only in a terminal you type in (F1); the pasted key
 is read with echo off (F2); skip names match in any case (N1); the throwaway keyring sits in $XDG_RUNTIME_DIR, which is
 memory, when it is yours (N2); a STOP says to send only the STOP line, never a screen with a key block.
@@ -9,14 +10,25 @@ r5 (Review, Ledger 543; Work Order 201): words only. The terminal check, the CLA
 stop a slip, not a seat set on it; and test-restore proves a backup opens and matches its own list, not who made
 it. No code changed.
 r4 (Press, Board 4185): 'restore' gets files back, into a new folder you name; it has the same three checks.
+v0.2 (MAIN · Crew Chief, 2026-12-13; Work Order 273, kit v1.7.1): a RECOVERY PHRASE in place of the key block, as the
+tower's c2-backup-tower v0.6 (Board 4711). keygen shows eight words once (from a pinned list of 8192: 104 bits) and
+asks for them back; the private key is kept LOCKED by the words, in ~/garage/backup-key and in every run folder, so a
+backup opens on any computer with gpg and the words (RESTORE.txt in the run folder says how). The words go to gpg only
+through a pipe, never a file, argv or env. check-phrase proves saved words open a backup, in seconds. The key is
+RSA-3072, not cv25519: an exported cv25519 key failed to decrypt in some settings on gpg 2.4 (tower, 12/13). A backup
+made with a v0.1 key (no phrase) still opens the v0.1 way: paste the key block.
 Seals your Garage to the backup key you made, into a folder or drive you name. Runs as you: no sudo, no network.
 
-    garage-backup keygen                 once: makes a key pair in a throwaway keyring, keeps only the PUBLIC half in
-                                         ~/garage/backup-key/, prints the private half ONCE for your password manager
+    garage-backup keygen                 once: shows your eight-word recovery phrase ONCE for your password manager and
+                                         asks for it back; keeps the public key and the phrase-locked private key in
+                                         ~/garage/backup-key/
     garage-backup run --to FOLDER        one sealed backup: FOLDER/garage-backup/run-<time>/garage.tar.gz.gpg + SUMMARY.txt
+                                         (+ key-locked.asc, check.gpg, RESTORE.txt)
+    garage-backup check-phrase FOLDER/garage-backup/run-<time>
+                                         you type the words; it says only PHRASE OK or PHRASE WRONG. Seconds.
     garage-backup test-restore FOLDER/garage-backup/run-<time>
-                                         you paste your private key; every file is checked against the list sealed
-                                         inside the backup. Nothing is written to disk; the throwaway keyring is removed.
+                                         you type the words (a v0.1 backup: paste the key block); every file is checked
+                                         against the list sealed inside. Nothing is written to disk.
     garage-backup restore FOLDER/garage-backup/run-<time> --into NEWFOLDER
                                          as test-restore, then writes every file into NEWFOLDER (which must not exist
                                          yet), each checked by sha256 as it is written. It never writes into ~/garage and
@@ -30,12 +42,24 @@ could write a whole new backup and list that pass test-restore. test-restore pro
 own list, not who made it. Trust the copy on a drive you unplug, and read your rules and settings.json before you
 copy them back. The terminal and seat checks below stop a slip, not a seat set on it.
 """
-import fnmatch, hashlib, io, os, stat, subprocess, sys, tarfile, tempfile, termios, time
+import fnmatch, getpass, hashlib, io, os, secrets, stat, subprocess, sys, tarfile, tempfile, termios, time
 
 HOME = os.path.expanduser("~")
 G = os.path.join(HOME, "garage")
 KEYDIR = os.path.join(G, "backup-key")
 PUB, FPR = os.path.join(KEYDIR, "public-key.asc"), os.path.join(KEYDIR, "fingerprint.txt")
+LOCKED = os.path.join(KEYDIR, "key-locked.asc")          # v0.2: the private key, locked by the phrase (0600)
+WORDS = os.path.join(G, "bin", "garage-backup-words.txt")  # v0.2: put there by garage-setup.sh
+WORDS_SHA = "3bcbb53f375bf8ba56b5448a878a637f15d1e1ebc92d01dd71482e894335e04b"   # r3 (Ledger 619 c3, Crew 4801): the scrubbed list
+NWORDS = 8
+UID = "garage backup phrase <backup@garage.invalid>"
+RESTORE_TXT = """How to open this backup on any computer with gpg (you need your eight-word recovery phrase).
+Run these from this folder:
+1. gpg --import key-locked.asc
+2. mkdir ../restored && gpg --decrypt garage.tar.gz.gpg | tar -xz -C ../restored
+   gpg asks for the phrase: type the eight words in lower case, with one space between words.
+3. The files are in ../restored (a new, empty folder). .garage-backup/MANIFEST.sha256 there lists every file's sha256.
+"""
 SOURCES = [G, os.path.join(HOME, ".claude", "settings.json"), os.path.join(HOME, ".claude", "CLAUDE.md")]
 NEVER = [os.path.join(HOME, ".claude", "channels"), os.path.join(HOME, ".claude", ".credentials.json")]
 NEVER_NAMES = ["*.token", "token", ".env", ".env.*", "*_ed25519", "*_ed25519.pub", "id_rsa*", "id_ecdsa*", "*.pem", "*.key",
@@ -46,8 +70,8 @@ FILE_MAX = 64 * 1024 * 1024
 MANIFEST = ".garage-backup/MANIFEST.sha256"
 LOCALE = "en_US.UTF-8"                    # a key imported under C/POSIX fails to decrypt on gpg 2.4 (tower, 12/13)
 GPG = "/usr/bin/gpg"
-USAGE = ("use: garage-backup keygen | run --to FOLDER | test-restore FOLDER/garage-backup/run-<time> | "
-         "restore FOLDER/garage-backup/run-<time> --into NEWFOLDER")
+USAGE = ("use: garage-backup keygen | run --to FOLDER | check-phrase FOLDER/garage-backup/run-<time> | "
+         "test-restore FOLDER/garage-backup/run-<time> | restore FOLDER/garage-backup/run-<time> --into NEWFOLDER")
 
 
 class Stop(Exception):
@@ -128,37 +152,130 @@ def drop(home):
     subprocess.run(["/usr/bin/rm", "-rf", "--one-file-system", "--", home], capture_output=True)
 
 
+# ---- v0.2: the recovery phrase ----
+
+def norm(s):
+    """The words as gpg sees them: lower case, one space between. Anything not a-z (a paste's markers, tabs, commas,
+    a note's newline) counts as a space."""
+    return " ".join("".join(c if "a" <= c <= "z" else " " for c in s.lower()).split())
+
+
+def gpg_phrase(home, args, phrase, data=b"", env=None):
+    """gpg with the phrase on a pipe fd, never argv, env or a file. Returns (ok, stdout bytes)."""
+    r, w = os.pipe()
+    try:
+        os.write(w, (phrase + "\n").encode())
+    finally:
+        os.close(w)
+    try:
+        q = subprocess.run([GPG, "--homedir", home, "--batch", "--no-tty", "--pinentry-mode", "loopback",
+                            "--passphrase-fd", str(r)] + args, input=data, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, pass_fds=(r,), env=env)
+    finally:
+        os.close(r)
+    return q.returncode == 0, q.stdout
+
+
+def load_words():
+    try:
+        raw = open(WORDS, "rb").read()
+    except OSError:
+        raise Stop("the word list %s is missing; run garage-setup.sh from kit v1.7.1 again" % WORDS)
+    if hashlib.sha256(raw).hexdigest() != WORDS_SHA:
+        raise Stop("the word list %s is not the kit's: nothing made" % WORDS)
+    words = raw.decode().split()
+    if len(words) != 8192 or len(set(words)) != 8192:
+        raise Stop("the word list is not 8192 words: nothing made")
+    return words
+
+
+def ask_words(prompt):
+    return norm(getpass.getpass(prompt))
+
+
+def import_locked(home, locked, env):
+    q = subprocess.run([GPG, "--homedir", home, "--batch", "--no-tty", "--import"], input=locked,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+    cols = subprocess.run([GPG, "--homedir", home, "--batch", "--with-colons", "--list-secret-keys"],
+                          capture_output=True, text=True, env=env).stdout
+    if q.returncode or len([l for l in cols.splitlines() if l.startswith("sec:")]) != 1:
+        raise Stop("gpg could not import the locked key")
+
+
+def write_new(path, text, mode):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.chmod(path, mode)
+
+
+def clear_screen():
+    sys.stdout.write("\033[2J\033[3J\033[H")
+    sys.stdout.flush()
+
+
 def keygen():
-    if os.path.lexists(PUB) or os.path.lexists(FPR):
+    if any(os.path.lexists(p) for p in (PUB, FPR, LOCKED)):
         raise Stop("a backup key exists already (%s); nothing changed. If you never made one, stop: someone else did, and a backup sealed to it is theirs to open" % KEYDIR)
     if not os.path.isdir(G):
         raise Stop("~/garage is missing; run garage-setup.sh first")
     need_tty()
+    words = load_words()
     env = gpg_env()
-    home = keyring("gbk-keygen-")
+    phrase = " ".join(secrets.choice(words) for _ in range(NWORDS))
+    home, home2 = keyring("gbk-keygen-"), keyring("gbk-keycheck-")
     try:
-        g = [GPG, "--homedir", home, "--batch", "--pinentry-mode", "loopback", "--passphrase", ""]
-        if subprocess.run(g + ["--quick-gen-key", "garage backup <backup@garage.invalid>", "future-default", "default",
-                               "never"], capture_output=True, env=env).returncode:
+        ok, _ = gpg_phrase(home, ["--quick-gen-key", UID, "rsa3072", "encr", "never"], phrase, env=env)
+        cols = subprocess.run([GPG, "--homedir", home, "--batch", "--with-colons", "--list-keys"],
+                              capture_output=True, text=True, env=env).stdout
+        fprs = [l.split(":")[9] for l in cols.splitlines() if l.startswith("fpr:")]
+        if not ok or not fprs:
             raise Stop("gpg could not make the key; nothing changed")
-        cols = subprocess.run(g + ["--with-colons", "--list-keys"], capture_output=True, text=True, env=env).stdout
-        fpr = [l.split(":")[9] for l in cols.splitlines() if l.startswith("fpr:")][0]
-        pub = subprocess.run(g + ["--armor", "--export", fpr], capture_output=True, text=True, env=env).stdout
-        sec = subprocess.run(g + ["--armor", "--export-secret-keys", fpr], capture_output=True, text=True, env=env).stdout
-        if "PUBLIC KEY BLOCK" not in pub or "PRIVATE KEY BLOCK" not in sec:
+        fpr = fprs[0]
+        pub = subprocess.run([GPG, "--homedir", home, "--batch", "--armor", "--export", fpr],
+                             capture_output=True, env=env).stdout
+        ok, locked = gpg_phrase(home, ["--armor", "--export-secret-keys", fpr], phrase, env=env)
+        if b"PUBLIC KEY BLOCK" not in pub or not ok or b"PRIVATE KEY BLOCK" not in locked:
             raise Stop("gpg could not export the key; nothing changed")
+        test = b"garage backup key check\n"
+        blob = subprocess.run([GPG, "--homedir", home, "--batch", "--trust-model", "always", "--encrypt", "-r", fpr,
+                               "--output", "-"], input=test, capture_output=True, env=env).stdout
+        import_locked(home2, locked, env)
+        wrong = " ".join([w for w in words if w not in phrase.split()][:NWORDS])
+        bad, _ = gpg_phrase(home2, ["--decrypt", "--output", "-"], wrong, data=blob, env=env)   # wrong first
+        good, text = gpg_phrase(home2, ["--decrypt", "--output", "-"], phrase, data=blob, env=env)
+        if bad or not good or text != test:
+            raise Stop("the locked key did not behave (a wrong phrase opened it, or the right one didn't); nothing changed")
+        try:                                              # r2 (Ledger 611): from the moment the words show, Ctrl-C clears them
+            print("YOUR RECOVERY PHRASE (eight words). Save it NOW in your password manager as a note named 'garage backup")
+            print("phrase', on one line. It is shown once and kept nowhere on this computer. Without it no backup opens.")
+            print()
+            print("    " + phrase)
+            print()
+            print("Then type the eight words back FROM WHERE YOU SAVED THEM, to prove the note is right.", flush=True)
+            for _ in range(3):
+                if ask_words("The eight words (hidden): ") == phrase:
+                    break
+                print("Those words differ from the ones shown. Check the note and try again.", flush=True)
+            else:
+                clear_screen()
+                raise Stop("the words typed back never matched: nothing written. Run keygen again for new words")
+        except (KeyboardInterrupt, EOFError):
+            clear_screen()
+            sys.stdout.flush()
+            raise Stop("stopped at the type-back: the words are cleared from the screen and nothing is written. "
+                       "Run keygen again for new words")
+        clear_screen()
         os.makedirs(KEYDIR, mode=0o700, exist_ok=True)
-        for path, text in ((PUB, pub), (FPR, fpr + "\n")):
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
-            with os.fdopen(fd, "w") as f:
-                f.write(text)
-        print("Put the block below in your password manager NOW, as a note named 'garage backup key'. It is shown once")
-        print("and kept nowhere on this computer. Without it no backup can be opened. Then clear this screen.")
-        sys.stdout.write(sec)
-        print("RESULT: key made; public half in %s; fingerprint %s" % (KEYDIR, fpr))
+        write_new(PUB, pub.decode(), 0o644)
+        write_new(FPR, fpr + "\n", 0o644)
+        write_new(LOCKED, locked.decode(), 0o600)
+        print("RESULT: recovery phrase set; key %s; public key and the phrase-locked key in %s" % (fpr, KEYDIR))
         return 0
     finally:
+        phrase = None
         drop(home)
+        drop(home2)
 
 
 def target_dir(to):
@@ -227,6 +344,20 @@ def run(to):
         ash = hashlib.sha256(open(out, "rb").read()).hexdigest()
         summary = "run %s\nfiles %d\nregular %d\nskipped %d\narchive sha256 %s\nrecipient %s\n" % (
             name, n, len(manifest), skipped, ash, fpr)
+        if os.path.lexists(LOCKED):           # v0.2: a phrase key; the run carries what opens it anywhere
+            if os.path.islink(LOCKED) or not os.path.isfile(LOCKED):
+                raise Stop("%s is not a plain file" % LOCKED)
+            locked = open(LOCKED, "rb").read()
+            chk = subprocess.run(g + ["--trust-model", "always", "--encrypt", "-r", fpr, "--output", "-"],
+                                 input=name.encode(), capture_output=True)
+            if chk.returncode or not chk.stdout:
+                raise Stop("gpg could not write the phrase check (the run folder is incomplete; nothing else changed)")
+            for fname, data in (("key-locked.asc", locked), ("check.gpg", chk.stdout), ("RESTORE.txt", RESTORE_TXT.encode())):
+                fd = os.open(os.path.join(rd, fname), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    f.write(data)
+            summary += "key phrase\nkey_locked sha256 %s\ncheck sha256 %s\n" % (
+                hashlib.sha256(locked).hexdigest(), hashlib.sha256(chk.stdout).hexdigest())
         fd = os.open(os.path.join(rd, "SUMMARY.txt"), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "w") as f:
             f.write(summary)
@@ -249,11 +380,68 @@ def open_run(rd):
     recorded = w.get("archive", "").split()
     if not recorded or hashlib.sha256(a).hexdigest() != recorded[-1]:
         raise Stop("the archive is not the one this run wrote (changed since): not opened")
+    w["_rd"] = rd
     return w, a
 
 
-def unseal(a):
-    """Asks for the private key (echo off), opens the archive in memory. Returns ({name: bytes}, manifest, [link names])."""
+def phrase_files(w):
+    """v0.2: key-locked.asc and check.gpg from the run folder, each equal to the hash its summary recorded."""
+    out = []
+    for fname, key in (("key-locked.asc", "key_locked"), ("check.gpg", "check")):
+        p = os.path.join(w["_rd"], fname)
+        if os.path.islink(p) or not os.path.isfile(p):
+            raise Stop("%s is missing from the run folder or is a link" % fname)
+        data = open(p, "rb").read()
+        if not w.get(key) or hashlib.sha256(data).hexdigest() != w[key].split()[-1]:
+            raise Stop("%s is not the one this run wrote (changed since): not used" % fname)
+        out.append(data)
+    return out
+
+
+def phrase_open(w, a):
+    """v0.2: asks for the words (hidden); a wrong phrase stops at check.gpg, before the archive is touched.
+    Returns (run name or None if wrong, archive plaintext or None)."""
+    need_tty()
+    locked, check = phrase_files(w)
+    env = gpg_env()
+    home = keyring("gbk-phrase-")
+    try:
+        import_locked(home, locked, env)
+        phrase = ask_words("Your recovery phrase (hidden): ")
+        ok, text = gpg_phrase(home, ["--decrypt", "--output", "-"], phrase, data=check, env=env)
+        if not ok or text.decode(errors="replace") != w.get("run", "").strip():
+            return None, None
+        if a is None:
+            return text.decode(), None
+        ok, plain = gpg_phrase(home, ["--decrypt", "--output", "-"], phrase, data=a, env=env)
+        phrase = None
+        if not ok:
+            raise Stop("the backup did not open with those words, though the check did: keep it and ask for help")
+        return text.decode(), plain
+    finally:
+        drop(home)
+
+
+def check_phrase(rd):
+    w, _ = open_run(rd)
+    if w.get("key") != "phrase":
+        raise Stop("this backup was made with a v0.1 key block, not a phrase")
+    name, _ = phrase_open(w, None)
+    if name:
+        print("PHRASE OK: your words open %s." % name)
+        return 0
+    print("PHRASE WRONG: those words do not open %s. Nothing was shown." % w.get("run", "this backup").strip())
+    return 1
+
+
+def unseal(a, w):
+    """Opens the archive in memory: with the words (v0.2) or a pasted key block (v0.1 runs).
+    Returns ({name: bytes}, manifest, [link names])."""
+    if w.get("key") == "phrase":
+        name, plain = phrase_open(w, a)
+        if not name:
+            raise Stop("PHRASE WRONG: those words do not open this backup; nothing was opened")
+        return untar(plain)
     need_tty()
     env = gpg_env()                                   # before the keyring folder exists
     home = keyring("gbk-restore-")
@@ -268,8 +456,15 @@ def unseal(a):
         r = subprocess.run(g + ["--decrypt"], input=a, env=env, capture_output=True)
         if r.returncode:
             raise Stop("the backup did not open with that key")
+    finally:
+        drop(home)
+    return untar(r.stdout)
+
+
+def untar(plain):
+    try:
         files, manifest, links = {}, None, []
-        with tarfile.open(fileobj=io.BytesIO(r.stdout), mode="r:gz") as tar:
+        with tarfile.open(fileobj=io.BytesIO(plain), mode="r:gz") as tar:
             for m in tar:
                 if m.isreg():
                     data = tar.extractfile(m).read()
@@ -281,8 +476,6 @@ def unseal(a):
                     links.append(m.name)
     except tarfile.TarError:
         raise Stop("the backup opened but did not unpack")
-    finally:
-        drop(home)
     if manifest is None:
         raise Stop("the backup holds no file list")
     return files, manifest, links
@@ -297,7 +490,7 @@ def compare(w, files, manifest, links):
 
 def test_restore(rd):
     w, a = open_run(rd)
-    files, manifest, links = unseal(a)
+    files, manifest, links = unseal(a, w)
     want, bad, ok = compare(w, files, manifest, links)
     print("RESTORE %s: %d of %d files equal by sha256, %d links" % ("PASS" if ok else "FAIL", len(want) - bad, len(want), len(links)))
     return 0 if ok else 1
@@ -318,7 +511,7 @@ def restore(rd, into):
     if under(os.path.realpath(parent), [os.path.realpath(G), os.path.realpath(os.path.join(HOME, ".claude"))]):
         raise Stop("--into can't be inside ~/garage or ~/.claude: restore beside them, then copy back by hand")
     w, a = open_run(rd)
-    files, manifest, links = unseal(a)
+    files, manifest, links = unseal(a, w)
     want, bad, ok = compare(w, files, manifest, links)
     if not ok:
         print("RESTORE FAIL: %d of %d files equal by sha256: nothing written" % (len(want) - bad, len(want)))
@@ -355,6 +548,8 @@ def main(argv):
             return keygen()
         if len(argv) == 4 and argv[1:3] == ["run", "--to"]:
             return run(argv[3])
+        if len(argv) == 3 and argv[1] == "check-phrase":
+            return check_phrase(argv[2])
         if len(argv) == 3 and argv[1] == "test-restore":
             return test_restore(argv[2])
         if len(argv) == 5 and argv[1] == "restore" and argv[3] == "--into":
