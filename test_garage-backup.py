@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Tests for garage-backup v0.1. Each test runs the tool in a throwaway HOME with throwaway keys; nothing outside /tmp.
+"""Tests for garage-backup v0.2 (kit v1.7.1): the v0.1 suite ported to the recovery phrase (keygen and the key are the words).
 Run: python3 -I test_garage-backup.py [path-to-tool]"""
 import glob, os, pty, re, select, shutil, subprocess, sys, tempfile, termios, time
 
@@ -29,6 +29,9 @@ class Box:
         self.w(".claude/channels/discord/.env", "DISCORD_BOT_TOKEN=FAKE-TOKEN-XYZ\n")
         self.w(".claude/.credentials.json", "{\"fake\": \"CRED-XYZ\"}\n")
         self.w("other.txt", "not taken\n")
+        os.makedirs(self.home + "/garage/bin", exist_ok=True)   # v0.2: the word list, as garage-setup.sh puts it
+        shutil.copy(os.path.join(os.path.dirname(os.path.abspath(TOOL)), "garage-backup-words.txt"),
+                    self.home + "/garage/bin/garage-backup-words.txt")
 
     def w(self, rel, text):
         p = os.path.join(self.home, rel)
@@ -59,6 +62,17 @@ class Box:
                 if not chunk:
                     break
                 out += chunk
+            if key is not None and not sent and b"(hidden): " in out:      # v0.2: the words at a getpass prompt
+                try:
+                    echo = termios.tcgetattr(m)[3] & termios.ECHO
+                except termios.error:
+                    echo = 1
+                prompt_at = prompt_at or time.time()
+                if not echo or time.time() - prompt_at > 5:
+                    if on_prompt:
+                        on_prompt()
+                    os.write(m, key.strip().encode() + b"\n")
+                    sent = True
             if key is not None and not sent and b"Nothing shows as you paste" in out:
                 if prompt_at is None and on_prompt:
                     on_prompt()                      # the keyring exists now: the tool is waiting for the key
@@ -80,10 +94,36 @@ class Box:
         return subprocess.CompletedProcess(args, p.returncode, out.decode(errors="replace").replace("\r", ""), "")
 
     def keygen(self):
-        r = self.tty("keygen")
-        m = re.search(r"-----BEGIN PGP PRIVATE KEY BLOCK-----.*?-----END PGP PRIVATE KEY BLOCK-----", r.stdout, re.S)
-        self.key = m.group(0) + "\n" if m else None
-        return r
+        """v0.2: keygen shows eight words and asks for them back; self.key is the words (what test-restore asks for)."""
+        env = {"HOME": self.home, "PATH": "/usr/bin:/bin", "LANG": "C"}
+        m, sl = pty.openpty()
+        p = subprocess.Popen([sys.executable, "-I", TOOL, "keygen"], stdin=sl, stdout=sl, stderr=sl, env=env,
+                             close_fds=True)
+        os.close(sl)
+        out, words, sent, end = b"", None, False, time.time() + 120
+        while time.time() < end:
+            r, _, _ = select.select([m], [], [], 0.2)
+            if r:
+                try:
+                    chunk = os.read(m, 65536)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                out += chunk
+            s = out.decode(errors="replace")
+            if words is None:
+                mm = re.search(r"^    ([a-z]+(?: [a-z]+){7})\r?$", s, re.M)
+                words = mm.group(1) if mm else None
+            if words and not sent and "(hidden): " in s:
+                os.write(m, words.encode() + b"\n")
+                sent = True
+            if not r and p.poll() is not None:
+                break
+        p.wait(timeout=30)
+        os.close(m)
+        self.key = words if p.returncode == 0 else None
+        return subprocess.CompletedProcess(["keygen"], p.returncode, out.decode(errors="replace").replace("\r", ""), "")
 
     def backup(self):
         r = self.run("run", "--to", self.dest)
@@ -117,7 +157,7 @@ def _(b):
     r = b.keygen()
     ok(r.returncode == 0 and b.key, r.stdout + r.stderr)
     kd = b.home + "/garage/backup-key"
-    ok(sorted(os.listdir(kd)) == ["fingerprint.txt", "public-key.asc"], os.listdir(kd))
+    ok(sorted(os.listdir(kd)) == ["fingerprint.txt", "key-locked.asc", "public-key.asc"], os.listdir(kd))   # v0.2
     ok("PRIVATE" not in open(kd + "/public-key.asc").read(), "private in key dir")
     ok(not glob.glob(tempfile.gettempdir() + "/gbk-keygen-*"), "keyring left behind")
 
@@ -157,8 +197,8 @@ def _(b):
     b.backup()
     s = open(b.rd + "/SUMMARY.txt").read()
     # garage/root.md, garage/items/router.md, garage/backup-key/{public-key.asc,fingerprint.txt},
-    # .claude/settings.json, .claude/CLAUDE.md
-    ok("files 6\n" in s and "regular 6\n" in s, s)
+    # .claude/settings.json, .claude/CLAUDE.md, v0.2: garage/backup-key/key-locked.asc, garage/bin/garage-backup-words.txt
+    ok("files 8\n" in s and "regular 8\n" in s, s)
 
 
 @t("B08 a changed archive is refused before any key is asked")
@@ -179,7 +219,7 @@ def _(b):
     try:
         other.keygen()
         r = b.tty("test-restore", b.rd, key=other.key)
-        ok(r.returncode == 1 and "did not open" in r.stdout, r.stdout)
+        ok(r.returncode == 1 and "do not open" in r.stdout, r.stdout)   # v0.2: PHRASE WRONG
     finally:
         other.close()
 
@@ -214,7 +254,8 @@ def _(b):
 def _(b):
     b.keygen()
     os.chmod(b.home + "/garage/backup-key/public-key.asc", 0o600)
-    open(b.home + "/garage/backup-key/public-key.asc", "w").write(b.key)
+    locked = open(b.home + "/garage/backup-key/key-locked.asc").read()   # v0.2: a private key block, as v0.1 B13 planted
+    open(b.home + "/garage/backup-key/public-key.asc", "w").write(locked)
     r = b.backup()
     ok(r.returncode == 1 and "PRIVATE key" in r.stdout, r.stdout)
 
@@ -227,7 +268,7 @@ def _(b):
     b.backup()
     r = b.tty("test-restore", b.rd, key=b.key)
     ok("RESTORE PASS" in r.stdout and "1 links" in r.stdout, r.stdout)
-    ok("regular 6\n" in open(b.rd + "/SUMMARY.txt").read(), "link followed")
+    ok("regular 8\n" in open(b.rd + "/SUMMARY.txt").read(), "link followed")
 
 
 @t("B15 key, token and media names are skipped")
@@ -237,7 +278,7 @@ def _(b):
               "garage/.git/config", "garage/my-secret.txt"):
         b.w(n, "SKIPME\n")
     b.backup()
-    ok("regular 6\n" in open(b.rd + "/SUMMARY.txt").read(), open(b.rd + "/SUMMARY.txt").read())
+    ok("regular 8\n" in open(b.rd + "/SUMMARY.txt").read(), open(b.rd + "/SUMMARY.txt").read())
 
 
 @t("B16 refuses to run as root (source check)")
@@ -260,7 +301,7 @@ def _(b):
     b.backup()
     p = b.rd + "/SUMMARY.txt"
     os.chmod(p, 0o600)
-    s = open(p).read().replace("files 6", "files 7")
+    s = open(p).read().replace("files 8", "files 9")
     open(p, "w").write(s)
     r = b.tty("test-restore", b.rd, key=b.key)
     ok(r.returncode == 1 and "RESTORE FAIL" in r.stdout, r.stdout)
@@ -290,7 +331,7 @@ def _(b):
     b.w("outside/private.txt", "OUTSIDE\n")
     os.symlink(b.home + "/outside", b.home + "/garage/linkdir")
     b.backup()
-    ok("regular 6\n" in open(b.rd + "/SUMMARY.txt").read(), open(b.rd + "/SUMMARY.txt").read())
+    ok("regular 8\n" in open(b.rd + "/SUMMARY.txt").read(), open(b.rd + "/SUMMARY.txt").read())
     r = b.tty("test-restore", b.rd, key=b.key)
     ok("RESTORE PASS" in r.stdout and "1 links" in r.stdout, r.stdout)
 
@@ -324,7 +365,7 @@ def _(b):
     for n in ("garage/.ENV", "garage/ID_RSA", "garage/MySecret.txt", "garage/Photo.JPG", "garage/X.Token"):
         b.w(n, "SKIPME\n")
     b.backup()
-    ok("regular 6\n" in open(b.rd + "/SUMMARY.txt").read(), open(b.rd + "/SUMMARY.txt").read())
+    ok("regular 8\n" in open(b.rd + "/SUMMARY.txt").read(), open(b.rd + "/SUMMARY.txt").read())
 
 
 @t("B26 the restore keyring goes in XDG_RUNTIME_DIR when it is ours, and is removed")
@@ -337,7 +378,7 @@ def _(b):
     r = b.tty("test-restore", b.rd, key=b.key, env_extra={"XDG_RUNTIME_DIR": rt},
               on_prompt=lambda: seen.extend(os.listdir(rt)))
     ok("RESTORE PASS" in r.stdout, r.stdout[-400:])
-    ok(len(seen) == 1 and seen[0].startswith("gbk-restore-"), "keyring not in XDG_RUNTIME_DIR while waiting: %s" % seen)
+    ok(len(seen) == 1 and seen[0].startswith("gbk-phrase-"), "keyring not in XDG_RUNTIME_DIR while waiting: %s" % seen)
     ok(os.listdir(rt) == [], os.listdir(rt))
 
 
@@ -360,7 +401,7 @@ def _(b):
     b.backup()
     out = b.root + "/back"
     r = b.tty("restore", b.rd, "--into", out, key=b.key)
-    ok(r.returncode == 0 and "RESTORE WROTE 6 files" in r.stdout, r.stdout[-500:])
+    ok(r.returncode == 0 and "RESTORE WROTE 8 files" in r.stdout, r.stdout[-500:])
     ok(open(out + "/garage/root.md").read() == "my rules\n" and open(out + "/garage/items/router.md").read() == "router page\n",
        os.listdir(out))
     ok("BEGIN PGP PRIVATE KEY BLOCK" not in r.stdout, "key echoed")
@@ -440,7 +481,8 @@ def _(b):
     os.chmod(b.rd + "/garage.tar.gz.gpg", 0o600)
     open(b.rd + "/garage.tar.gz.gpg", "wb").write(enc)
     os.chmod(b.rd + "/SUMMARY.txt", 0o600)
-    open(b.rd + "/SUMMARY.txt", "w").write("files 1\narchive sha256 %s\n" % _h.sha256(enc).hexdigest())
+    keep = [l for l in open(b.rd + "/SUMMARY.txt").read().splitlines() if l.split(" ")[0] in ("run", "key", "key_locked", "check")]
+    open(b.rd + "/SUMMARY.txt", "w").write("\n".join(keep) + "\nfiles 1\narchive sha256 %s\n" % _h.sha256(enc).hexdigest())   # v0.2: keeps the phrase lines
     out = b.root + "/sub/back"
     os.mkdir(b.root + "/sub")
     r = b.tty("restore", b.rd, "--into", out, key=b.key)
