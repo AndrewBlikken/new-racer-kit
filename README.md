@@ -1,4 +1,6 @@
-# Garage kit
+# RallyReady Garage kit
+
+You race. AI works.
 
 An AI crew that works on your own computer and never does anything big without your yes.
 
@@ -8,7 +10,7 @@ Three Claude Code seats run on your Linux PC. A Google Sheet keeps the record. D
 - **Who it's for:** anyone comfortable typing a few commands into a terminal. You don't need to write code.
 - **What you need:** a Linux PC that can stay on (Ubuntu works best), a paid Claude plan (Pro or higher; the free plan doesn't include Claude Code, and a Console API account can't reach your Sheet), a Google account, and a Discord account with two-factor sign-in on. One plan covers all three seats. The full list is in K1.
 - **How long:** one evening, about three hours.
-- **Start here:** open **K1-starter-guide.md** and follow its steps, 0 to 10, in order. Step 0 installs Claude Code.
+- **Start here:** open **K1-starter-guide.md** and follow its steps, 0 to 12, in order. Step 0 installs Claude Code.
 
 ## Words you'll see
 | Word | Means |
@@ -19,6 +21,7 @@ Three Claude Code seats run on your Linux PC. A Google Sheet keeps the record. D
 | Board | The Sheet tab where the crew writes what it is doing |
 | Ledger | The Sheet tab where Review writes ACCEPT or HOLD |
 | Hash | A file's fingerprint (sha256). Review checks the exact file by it, so nothing can change after it is checked |
+| Hail drop | The folder `/srv/garage-hails`. The Chief copies a file there so that Review, on its own login, can read it |
 
 ## The four things that wait for your yes
 Anything that:
@@ -32,18 +35,26 @@ Review checks it first, then you say yes. Everything else the crew just does and
 ## What's here
 | File | What it is |
 |---|---|
-| K1-starter-guide.md | **Start here:** what you need, the three seats, steps 0 to 10 |
-| garage-setup.sh | Makes one folder, `~/garage`: your Root, three seat files, the Sheet's header rows |
-| K5-sheet-template.md | Your Sheet's three tabs: Board, Ledger and Read me |
+| K1-starter-guide.md | **Start here:** what you need, the three seats, steps 0 to 12 |
+| garage-setup.sh | Makes one folder, `~/garage`: your Root, three seat files, the Sheet's header rows, the Work Order's RULES row and a small fingerprint helper |
+| K5-sheet-template.md | Your Sheet's four tabs: Board, Ledger, Work Order and Read me |
 | K6-discord-steps.md | One private server, one bot per seat, and how to connect each seat so only you can message it |
-| install/ | Small helper scripts. Everyone uses two of them in K6 section 3: `s5-radio.sh` takes each bot's token at a hidden prompt, and `s6-seats.sh` makes each seat's start command. The other three are for a guided install, when someone sets the kit up with you step by step |
+| garage-review-setup.sh | The kit's one admin step, run by you: checks the kit against its fingerprint, then gives Review its own Linux login, its own copy of the kit, and the hail drop where the Chief leaves files for Review to read |
+| SHA256SUMS | The fingerprint of every file in the kit. The kit's own fingerprint, which you type in K1 step 6, is on the release page, not in here |
+| garage-connect | Connects a login's seats to their bots: Bun and the Discord plugin if they're missing, each token at a hidden prompt, then the start commands |
+| garage-add-item | Asks 12 questions about a device or an account and writes one page about it. It gives the crew no access |
+| K7-backup-steps.md | How to seal a copy of your Garage to a backup key you make yourself, test it, and get your files back |
+| garage-backup | The backup tool. The installer copies it to `~/garage/bin`. You make the key, test a backup and restore one in your own terminal. The tool is built to refuse those steps in a seat's window: that stops a slip, not a seat set on it |
+| test_*.py | The kit's own tests. You don't need them to use the kit |
+| pages/ | Two pages to open in a browser and print: `bring-your-other-tech.html` and `restart-card.html` |
+| install/ | Small helper scripts. garage-connect runs two of them for you: `s5-radio.sh` takes each bot's token at a hidden prompt, and `s6-seats.sh` makes each seat's start command. The other three are for a guided install, when someone sets the kit up with you step by step |
 | CHANGELOG.md | What changed in each version |
 | LICENSE | MIT licence for the scripts |
 
 ## Start
 Read K1-starter-guide.md, then run:
 
-    bash garage-setup.sh --name YOURNAME
+    bash garage-setup.sh --name YOURNAME --board YOUR_SHEET_LINK
 
 garage-setup.sh needs no admin rights and no network. It installs nothing, makes no accounts or keys, never overwrites a folder and starts nothing. To undo it, delete `~/garage`.
 
