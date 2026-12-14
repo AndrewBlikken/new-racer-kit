@@ -62,7 +62,7 @@ Everything else the crew just does and writes down.
 
 11. **Bring your other tech,** any day after this one: the router, your accounts, phones and other computers, one at a time. Adding one gives the crew no access to it (see `pages/bring-your-other-tech.html` in the kit). Print `pages/restart-card.html` too, fill it in by hand and keep it by the router.
 
-12. **Back up your Garage,** in your first week (Backup steps). Three commands, typed by you in your own terminal, never in a seat's window: `~/garage/bin/garage-backup keygen` once, and put the key it shows in your password manager; `~/garage/bin/garage-backup run --to YOUR_DRIVE`; then `~/garage/bin/garage-backup test-restore YOUR_DRIVE/garage-backup/run-<time>` to prove the backup opens. The Backup steps also say how to get your files back, and what to do if you lose the key.
+12. **Back up your Garage,** in your first week (Backup steps). Four commands, typed by you in your own terminal, never in a seat's window: `~/garage/bin/garage-backup keygen` once, and save the eight words it shows in your password manager; `~/garage/bin/garage-backup run --to YOUR_DRIVE`; `~/garage/bin/garage-backup check-phrase YOUR_DRIVE/garage-backup/run-<time>` to prove your saved words work; then `~/garage/bin/garage-backup test-restore YOUR_DRIVE/garage-backup/run-<time>` to prove the backup opens. The Backup steps also say how to get your files back, and what to do if you lose the words.
 
 You're done when you've messaged Navi from your phone and the Chief has done one real job on your box.
 
