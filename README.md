@@ -43,8 +43,9 @@ Review checks it first, then you say yes. Everything else the crew just does and
 | SHA256SUMS | The fingerprint of every file in the kit. The kit's own fingerprint, which you type in K1 step 6, is on the release page, not in here |
 | garage-connect | Connects a login's seats to their bots: Bun and the Discord plugin if they're missing, each token at a hidden prompt, then the start commands |
 | garage-add-item | Asks 12 questions about a device or an account and writes one page about it. It gives the crew no access |
-| K7-backup-steps.md | How to seal a copy of your Garage to a backup key you make yourself, test it, and get your files back |
-| garage-backup | The backup tool. The installer copies it to `~/garage/bin`. You make the key, test a backup and restore one in your own terminal. The tool is built to refuse those steps in a seat's window: that stops a slip, not a seat set on it |
+| K7-backup-steps.md | How to seal a copy of your Garage, make the eight-word recovery phrase that opens it, test it, and get your files back |
+| garage-backup | The backup tool. The installer copies it to `~/garage/bin`. You make the recovery phrase, check it, test a backup and restore one in your own terminal. The tool is built to refuse those steps in a seat's window: that stops a slip, not a seat set on it |
+| garage-backup-words.txt | The 8,192 plain words your recovery phrase is drawn from. The installer copies it to `~/garage/bin`, beside the tool |
 | test_*.py | The kit's own tests. You don't need them to use the kit |
 | pages/ | Two pages to open in a browser and print: `bring-your-other-tech.html` and `restart-card.html` |
 | install/ | Small helper scripts. garage-connect runs two of them for you: `s5-radio.sh` takes each bot's token at a hidden prompt, and `s6-seats.sh` makes each seat's start command. The other three are for a guided install, when someone sets the kit up with you step by step |
