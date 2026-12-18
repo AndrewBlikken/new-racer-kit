@@ -1,5 +1,5 @@
 #!/bin/bash
-# garage-review-setup.sh, Kit v1.8 r12. Gives Review its own Linux login and its own copy of the kit, in one run.
+# garage-review-setup.sh, Kit v1.8 r13. Gives Review its own Linux login and its own copy of the kit, in one run.
 # This is the kit's one admin step, and you run it yourself, once, from the kit folder:
 #   sudo bash garage-review-setup.sh --name YOURNAME --sums KIT_HASH [--board SHEET_LINK]
 #   bash garage-review-setup.sh --dry-run --name YOURNAME --sums KIT_HASH   (checks the kit, prints the plan; no sudo)
@@ -14,10 +14,15 @@
 #   4 runs the checked garage-setup.sh AS review, so Review's rules are its own copy, which your login can't edit.
 #   5 (c9, cold read 2 G14) makes the Depot /srv/garage-hails: yours to write, Review's to read, nobody else's.
 #     The Chief copies every hailed file there; Review reads and hashes it there. Review can't write in it.
-# Then, by hand: sudo -iu review; install Claude Code and sign in (K1 step 0); then
-# bash ~/garage-kit/garage-connect --owner YOUR_DISCORD_USER_ID.
-# No network. Never overwrites: if /home/review/garage-kit or /home/review/garage exists, it stops.
-# Undo (your own acts): sudo deluser --remove-home review; then remove the folder /srv/garage-hails as admin
+#   6 (r13) sets /home/review to 0700 (Ledger 815 FOUND 1), and makes the backup spool /srv/garage-backup (yours, 755)
+#     with Review's folder in it (review:your group, 2750), where Review seals its Garage for your backup.
+# Then, by hand: sudo -iu review; install Claude Code (K1 step 0); type exit, then sudo -iu review again (a fresh
+# login finds claude), and sign in; then bash ~/garage-kit/garage-connect --owner YOUR_DISCORD_USER_ID.
+# No network. Never overwrites: if /home/review/garage-kit or /home/review/garage exists, or the spool is there with
+# other owners or modes, it stops.
+# Undo (your own acts): close Review's terminal first (or: sudo loginctl terminate-user review), else the delete stops
+#   with 'currently used by process'; then sudo deluser --remove-home review; then remove the folders
+#   /srv/garage-hails and /srv/garage-backup as admin (do the office setup's undo first, if you ran it)
 set -euo pipefail
 NAME=""; BOARD=""; SUMS=""; DRY=""
 while [ $# -gt 0 ]; do
@@ -37,12 +42,25 @@ KIT="$(cd "$(dirname "$0")" && pwd)"
 H=/home/review
 ARGS=(--name "$NAME"); [ -z "$BOARD" ] || ARGS+=(--board "$BOARD")
 DROP=/srv/garage-hails
+SPOOL=/srv/garage-backup
 
 if [ -z "$DRY" ]; then
   [ "$(id -u)" = 0 ] || { echo "STOP: this one step needs admin: sudo bash garage-review-setup.sh --name $NAME --sums ..."; exit 2; }
   [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] || { echo "STOP: run it with sudo from your own login, not from a root shell"; exit 2; }
   [ "$SUDO_USER" != review ] || { echo "STOP: run it from your own login, not from review"; exit 2; }
+  DG="$(id -gn "$SUDO_USER")"
 fi
+
+# r13: the backup spool, as garage-office-setup.sh makes it. Checked before anything changes; made at the end.
+spool_ok() {
+  if [ -e "$SPOOL" ] || [ -L "$SPOOL" ]; then
+    [ -d "$SPOOL" ] && [ ! -L "$SPOOL" ] && [ "$(stat -c '%U:%G %a' "$SPOOL")" = "$SUDO_USER:$DG 755" ] || { echo "STOP: $SPOOL exists but is not a folder of yours with mode 755; nothing changed"; exit 1; }
+  fi
+  p="$SPOOL/review"
+  if [ -e "$p" ] || [ -L "$p" ]; then
+    [ -d "$p" ] && [ ! -L "$p" ] && [ "$(stat -c '%U:%G %a' "$p")" = "review:$DG 2750" ] || { echo "STOP: $p exists but is not review:$DG with mode 2750; nothing changed"; exit 1; }
+  fi
+}
 
 # 1 stage and check (r2, Crew Chief 4134 F1): the checks run on root's own copy, never on the folder seats can write
 umask 077
@@ -68,6 +86,7 @@ if [ -n "$DRY" ]; then
   echo "  3 copy the checked kit to $H/garage-kit, owned by review"
   echo "  4 as review: bash $H/garage-kit/garage-setup.sh ${ARGS[*]}"
   echo "  5 make the Depot $DROP (you write, review reads, nobody else)"
+  echo "  6 set $H to 0700; make the backup spool $SPOOL (yours, 755) and $SPOOL/review (review, your group, 2750)"
   exit 0
 fi
 
@@ -75,15 +94,19 @@ fi
 [ ! -e "$H/garage-kit" ] && [ ! -L "$H/garage-kit" ] || { echo "STOP: $H/garage-kit exists; nothing changed"; exit 1; }
 [ ! -e "$H/garage" ] && [ ! -L "$H/garage" ] || { echo "STOP: $H/garage exists; nothing changed"; exit 1; }
 [ ! -e "$DROP" ] && [ ! -L "$DROP" ] || { echo "STOP: $DROP exists; nothing changed"; exit 1; }
+spool_ok
+WAS=""
 if id review >/dev/null 2>&1; then
   RUN=$(pgrep -u review -l | head -n 5 | tr '\n' ' ' || true)  # r11 walk 8; pgrep finding nothing exits 1: pipefail must not end the run
   [ -z "$RUN" ] || { echo "STOP: something is running as review: $RUN(process id and name); close Review's terminals and run this again"; exit 1; }
   echo "2 login 'review': exists, nothing running as it"
+  [ -d "$H" ] && [ ! -L "$H" ] && WAS="$(stat -c '%a' "$H")"
 else
   adduser --disabled-password --gecos "" review >/dev/null
   echo "2 login 'review': made, no password (reach it with: sudo -iu review)"
 fi
 [ -d "$H" ] && [ ! -L "$H" ] || { echo "STOP: $H is not a plain folder"; exit 1; }
+chmod 0700 "$H"   # r13 (Ledger 815 FOUND 1): Review's home is private like every office's (the dry run found 750)
 
 # 3 copy the checked kit
 mkdir -m 0700 "$H/garage-kit"
@@ -107,5 +130,9 @@ mkdir -m 2750 "$DROP"
 chown "$SUDO_USER:review" "$DROP"
 chmod 2750 "$DROP"
 echo "5 Depot made: $DROP (you write, Review reads; Review can't write there)"
-echo "RESULT: REVIEW SETUP PASS. Next, by hand: sudo -iu review, then K1 step 0 (Claude Code + sign-in), then"
-echo "        bash ~/garage-kit/garage-connect --owner YOUR_DISCORD_USER_ID"
+# 6 the backup spool (r13): yours at the top, Review's own folder in it; setgid keeps Review's seals in your group
+if [ ! -d "$SPOOL" ]; then mkdir -m 0755 "$SPOOL"; chown "$SUDO_USER:$DG" "$SPOOL"; chmod 0755 "$SPOOL"; fi
+if [ ! -d "$SPOOL/review" ]; then mkdir -m 2750 "$SPOOL/review"; chown "review:$DG" "$SPOOL/review"; chmod 2750 "$SPOOL/review"; fi
+echo "6 $H set to 0700$([ -z "$WAS" ] || [ "$WAS" = 700 ] || printf ' (was %s; way back: sudo chmod %s %s)' "$WAS" "$WAS" "$H"); backup spool ready: $SPOOL/review (Review seals there; only you read)"
+echo "RESULT: REVIEW SETUP PASS. Next, by hand: sudo -iu review, then K1 step 0 (install Claude Code; type exit and"
+echo "        sudo -iu review again; sign in), then bash ~/garage-kit/garage-connect --owner YOUR_DISCORD_USER_ID"
