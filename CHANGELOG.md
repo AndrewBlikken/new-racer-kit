@@ -2,6 +2,21 @@
 
 Releases add and update files, but never delete any. If a file stops being part of the kit, these notes will say so.
 
+## v1.8.1 (changes since v1.8)
+
+- One backup covers every office. Each office with its own login seals its Garage to your backup key when it
+  starts (new: `garage-backup seal`, which needs no secret), into its own folder of a new backup spool,
+  `/srv/garage-backup`, made by the setup scripts. Your `garage-backup run` takes your Garage and each office's
+  newest seal onto your drive, after checking each was sealed to your key and is unchanged; it says OLD or MISSING
+  for an office, with the fix, and still finishes. Your eight words open all of it: one phrase, not four.
+- Every office's home folder is now private (Review's was readable by its own group).
+- Each way back now says to close that login's terminals first; the printed undo lines do it for you.
+- After Claude Code installs in an office's login, the guide says to log in to it again before typing `claude`.
+- Review's way back now says what removing the Depot deletes.
+- An office login that existed before the office setup gets an undo line for its home folder's old mode.
+- garage-backup's help now matches office logins.
+- How long: about three and a half hours (a guess until a timed install).
+
 ## v1.8 (changes since v1.7.1)
 
 - Each office gets its own Linux login. New `garage-office-setup.sh` (run once with sudo, right after
