@@ -1,5 +1,9 @@
 #!/usr/bin/python3 -I
-"""garage-backup v0.2 r3 DRAFT (Ledger 611, 619 c3, Crew 4801: the scrubbed word list 3bcbb53f, and Ctrl-C at the type-back clears the words).
+"""garage-backup v0.3 (kit v1.8 r13, MAIN · Crew Chief, 2026-12-18; spec f9c8b230, Crew Work Order 433): one backup
+covers every office. Each office login seals its own Garage to YOUR public key, into its own folder of the backup
+spool (made by the office setup); your run takes your Garage and each office's newest seal onto your drive; your eight
+words open all of it. New: 'garage-backup seal' (no secret, so an office runs it itself; its start command does).
+garage-backup v0.2 r3 DRAFT (Ledger 611, 619 c3, Crew 4801: the scrubbed word list 3bcbb53f, and Ctrl-C at the type-back clears the words).
 garage-backup v0.2 DRAFT (kit v1.7.1, Work Order 273). Was v0.1 r4 (BAY 1 · Crew; Work Orders 146, 156), kit v1.7.
 r2 (Crew Chief pre-grade, Board 4167): keygen and test-restore run only in a terminal you type in (F1); the pasted key
 is read with echo off (F2); skip names match in any case (N1); the throwaway keyring sits in $XDG_RUNTIME_DIR, which is
@@ -33,6 +37,14 @@ Seals your Garage to the backup key you made, into a folder or drive you name. R
                                          as test-restore, then writes every file into NEWFOLDER (which must not exist
                                          yet), each checked by sha256 as it is written. It never writes into ~/garage and
                                          never overwrites: you copy back what you need by hand. Links are listed, not made.
+                                         v0.3: your files go to NEWFOLDER/<you>/, each office's to NEWFOLDER/offices/<office>/.
+    garage-backup seal                   in an office's own login (chief, navi, review): seals that login's Garage to your
+                                         public key in the spool, into the spool's folder of that login: seal-<time>.tar.gz.gpg
+                                         + SEAL.txt, keeping the newest 3. No words asked, no terminal needed, no drive.
+v0.3: keygen (and each run) also puts your public key and its fingerprint in the spool, where the offices seal to it.
+Each run takes every office's newest seal into offices/<office>/ after checking it was sealed to YOUR key and is
+unchanged since; it says OLD (over 7 days) or MISSING for an office, with the command to fix it, and still finishes.
+check-phrase and test-restore open your backup and every office seal with the same words.
 Takes: ~/garage (your rules, office files, items, notes), ~/.claude/settings.json and ~/.claude/CLAUDE.md if they exist.
 Never takes: ~/.claude/channels (bot tokens), ~/.claude/.credentials.json, anything named like a token, key, password
 store or .env, photos, video and audio by type, files over 64 MiB, and links (stored as links, never followed).
@@ -41,8 +53,11 @@ locked, so they can't read what is inside. But it is locked to the PUBLIC key, w
 could write a whole new backup and list that pass test-restore. test-restore proves a backup opens and matches its
 own list, not who made it. Trust the copy on a drive you unplug, and read your rules and settings.json before you
 copy them back. The terminal and office checks below stop a slip, not an office set on it.
+v0.3, know this too: an office with its own login (kit r12 on) can't read your backup folder at all; it can only
+write seals into its own spool folder. A seal proves its files match its own list, not that the list is that office's
+whole Garage: an office could seal less, or skip sealing. OLD and MISSING catch a skipped seal, not a wrong one.
 """
-import fnmatch, getpass, hashlib, io, os, secrets, stat, subprocess, sys, tarfile, tempfile, termios, time
+import calendar, fnmatch, getpass, hashlib, io, os, pwd, re, secrets, stat, subprocess, sys, tarfile, tempfile, termios, time
 
 HOME = os.path.expanduser("~")
 G = os.path.join(HOME, "garage")
@@ -71,7 +86,16 @@ MANIFEST = ".garage-backup/MANIFEST.sha256"
 LOCALE = "en_US.UTF-8"                    # a key imported under C/POSIX fails to decrypt on gpg 2.4 (tower, 12/13)
 GPG = "/usr/bin/gpg"
 USAGE = ("use: garage-backup keygen | run --to FOLDER | check-phrase FOLDER/garage-backup/run-<time> | "
-         "test-restore FOLDER/garage-backup/run-<time> | restore FOLDER/garage-backup/run-<time> --into NEWFOLDER")
+         "test-restore FOLDER/garage-backup/run-<time> | restore FOLDER/garage-backup/run-<time> --into NEWFOLDER | seal")
+# v0.3: the backup spool. The office setup makes it: the top is yours (0755), and each office has its own folder
+# (office:your group, 2750), which only that office writes and only you read.
+SPOOL = "/srv/garage-backup"
+OFFICES = ("chief", "navi", "review")
+SAY = {"chief": "the Chief", "navi": "Navi", "review": "Review"}
+SEAL_RE = re.compile(r"^seal-\d{8}-\d{6}\.tar\.gz\.gpg$")
+SEALS_KEPT = 3
+SEAL_MAX = 512 * 1024 * 1024    # Crew 6018 SHOULD 1: an office's seal over this is refused, so it can't break your run
+OLD_DAYS = 7
 
 
 class Stop(Exception):
@@ -270,12 +294,225 @@ def keygen():
         write_new(PUB, pub.decode(), 0o644)
         write_new(FPR, fpr + "\n", 0o644)
         write_new(LOCKED, locked.decode(), 0o600)
+        print(publish_key())
         print("RESULT: recovery phrase set; key %s; public key and the phrase-locked key in %s" % (fpr, KEYDIR))
         return 0
     finally:
         phrase = None
         drop(home)
         drop(home2)
+
+
+def me():
+    return pwd.getpwuid(os.getuid()).pw_name
+
+
+def plain_dir(p):
+    return os.path.isdir(p) and not os.path.islink(p)
+
+
+def write_file(path, data, mode):
+    """A new file, never through a link, never over one that exists."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.chmod(path, mode)
+
+
+def put_file(path, data, mode):
+    """Write a new copy beside it, then swap it in: a reader never sees half a file, and a link at path is replaced,
+    never followed."""
+    tmp = "%s.new-%s" % (path, secrets.token_hex(4))
+    write_file(tmp, data, mode)
+    os.replace(tmp, path)
+
+
+def read_plain(path, cap=None):
+    """A file's bytes, refusing a link (O_NOFOLLOW), anything but a regular file, or (Crew 6018 SHOULD 1) one over cap."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError("not a regular file")
+        if cap is not None and st.st_size > cap:
+            raise OSError("larger than %d MiB" % (cap // (1024 * 1024)))
+        data = f.read(cap + 1 if cap is not None else -1)
+        if cap is not None and len(data) > cap:
+            raise OSError("larger than %d MiB" % (cap // (1024 * 1024)))
+        return data
+
+
+def kv_lines(text):
+    out = {}
+    for line in text.splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            out[k.strip().lower()] = v.strip()
+    return out
+
+
+def publish_key():
+    """v0.3 (spec 1): put your PUBLIC key and its fingerprint in the spool's top folder, 0644, so each office can seal
+    to it. Only into a spool folder this login owns; the private key never goes there."""
+    if not plain_dir(SPOOL):
+        return "note: no backup spool on this computer (the office setup makes it), so no office seals to your key yet"
+    if os.lstat(SPOOL).st_uid != os.getuid():
+        return "note: the backup spool is not your login's, so your public key was not put there"
+    for src, name in ((PUB, "public-key.asc"), (FPR, "fingerprint.txt")):
+        data = read_plain(src)
+        dst = os.path.join(SPOOL, name)
+        try:
+            if read_plain(dst) == data:
+                continue
+        except OSError:
+            pass
+        put_file(dst, data, 0o644)
+    return "your public key is in the backup spool: your offices seal their Garages to it"
+
+
+def build_archive():
+    """The Garage of the login running this, as a tar.gz in memory with its file list inside.
+    Returns (bytes, entries, regular files, skipped)."""
+    buf, manifest, n, skipped = io.BytesIO(), [], 0, 0
+    with tarfile.open(fileobj=buf, mode="w:gz", format=tarfile.PAX_FORMAT) as tar:
+        for p in walk():
+            st = os.lstat(p)
+            arc = os.path.relpath(p, HOME)
+            if stat.S_ISLNK(st.st_mode):
+                tar.addfile(tar.gettarinfo(p, arcname=arc))
+                n += 1
+                continue
+            if not stat.S_ISREG(st.st_mode) or st.st_size > FILE_MAX or "\n" in arc:
+                skipped += 1
+                continue
+            with open(p, "rb") as f:
+                data = f.read(FILE_MAX + 1)
+            ti = tar.gettarinfo(p, arcname=arc)
+            ti.size = len(data)
+            tar.addfile(ti, io.BytesIO(data))
+            manifest.append("%s  %s" % (hashlib.sha256(data).hexdigest(), arc))
+            n += 1
+        body = ("\n".join(manifest) + "\n").encode()
+        mi = tarfile.TarInfo(MANIFEST)
+        mi.size, mi.mode, mi.mtime = len(body), 0o600, int(time.time())
+        tar.addfile(mi, io.BytesIO(body))
+    return buf.getvalue(), n, len(manifest), skipped
+
+
+def seal():
+    """v0.3 (spec 3): in an office's own login, seal its Garage to the driver's public key, into its own spool folder.
+    No secret is read or asked for; nothing outside that folder is written; no drive, no network."""
+    who = me()
+    if not plain_dir(SPOOL):
+        raise Stop("no backup spool on this computer (the office setup makes it, kit r13); nothing sealed")
+    pubp, fprp = os.path.join(SPOOL, "public-key.asc"), os.path.join(SPOOL, "fingerprint.txt")
+    if not os.path.lexists(pubp) or not os.path.lexists(fprp):
+        raise Stop("no public key in the backup spool yet: the driver runs 'garage-backup keygen' (or a backup run) "
+                   "in his own login first; nothing sealed")
+    own = os.path.join(SPOOL, who)
+    if not plain_dir(own):
+        raise Stop("%s must be a folder, not a link; nothing sealed" % own)
+    if os.lstat(own).st_uid != os.getuid():
+        raise Stop("%s is not this login's folder; nothing sealed" % own)
+    spool_uid = os.lstat(SPOOL).st_uid
+    try:
+        for p in (pubp, fprp):
+            if os.lstat(p).st_uid != spool_uid:
+                raise Stop("%s is not the spool owner's file; nothing sealed" % p)
+        pub, fpr_txt = read_plain(pubp), read_plain(fprp).decode(errors="replace")
+    except OSError:
+        raise Stop("the public key or its fingerprint in the spool is a link or not a plain file; nothing sealed")
+    want = (fpr_txt.split() or [""])[0].upper()
+    if not re.match(r"^[0-9A-F]{40}$", want):
+        raise Stop("fingerprint.txt in the spool is not a key fingerprint; nothing sealed")
+    home = keyring("gbk-seal-")
+    try:
+        g = [GPG, "--batch", "--homedir", home]
+        if subprocess.run(g + ["--import"], input=pub, capture_output=True).returncode:
+            raise Stop("gpg could not read the public key in the spool; nothing sealed")
+        cols = subprocess.run(g + ["--with-colons", "--list-keys"], capture_output=True, text=True).stdout
+        fprs = [l.split(":")[9] for l in cols.splitlines() if l.startswith("fpr:")]
+        if subprocess.run(g + ["--list-secret-keys", "--with-colons"], capture_output=True, text=True).stdout.strip():
+            raise Stop("the spool's key file holds a PRIVATE key; nothing sealed")
+        if not fprs or fprs[0].upper() != want:
+            raise Stop("the public key in the spool is not the one fingerprint.txt names (a swapped key); nothing sealed")
+        body, n, regular, skipped = build_archive()
+        r = subprocess.run(g + ["--trust-model", "always", "--encrypt", "-r", want, "--output", "-"], input=body,
+                           capture_output=True)
+        if r.returncode or not r.stdout:
+            raise Stop("gpg could not seal; nothing written")
+    finally:
+        drop(home)
+    now = time.gmtime()
+    name = "seal-" + time.strftime("%Y%m%d-%H%M%S", now) + ".tar.gz.gpg"
+    path = os.path.join(own, name)
+    if os.path.lexists(path):
+        raise Stop("a seal with that name exists; wait a second and run again")
+    write_file(path, r.stdout, 0o640)
+    info = "login: %s\nsealed: %s\nfiles: %d\nregular: %d\nskipped: %d\nsha256: %s\nrecipient: %s\nseal: %s\n" % (
+        who, time.strftime("%Y-%m-%dT%H:%M:%SZ", now), n, regular, skipped, hashlib.sha256(r.stdout).hexdigest(),
+        want, name)
+    put_file(os.path.join(own, "SEAL.txt"), info.encode(), 0o640)
+    old = sorted(x for x in os.listdir(own) if SEAL_RE.match(x))[:-SEALS_KEPT]
+    for x in old:                                  # only names this tool writes, only this login's plain files
+        p = os.path.join(own, x)
+        st = os.lstat(p)
+        if stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid():
+            os.remove(p)
+    print("RESULT: sealed %s's Garage (%d entries) to key %s as %s" % (who, n, want, name))
+    return 0
+
+
+def take_seals(rd, fpr):
+    """v0.3 (spec 4): each office's newest seal into rd/offices/<office>/, if it was sealed to YOUR key and is unchanged.
+    Returns (SUMMARY lines, lines to show you). Never stops the run: your own Garage is never held up by an office."""
+    if not plain_dir(SPOOL):
+        return ["offices none (no backup spool on this computer)"], []
+    lines, notes, now = [], [], time.time()
+    fix = "ask %s to run: garage-backup seal (in its own login), then run this backup again"
+    for o in OFFICES:
+        folder = os.path.join(SPOOL, o)
+        if not os.path.lexists(folder):
+            lines.append("office_%s MISSING" % o)
+            notes.append("MISSING: %s, no seal; %s" % (o, fix % SAY[o]))
+            continue
+        try:
+            if not plain_dir(folder):
+                raise ValueError("its spool folder is a link or not a folder")
+            seals = sorted(x for x in os.listdir(folder) if SEAL_RE.match(x))
+            if not seals:
+                lines.append("office_%s MISSING" % o)
+                notes.append("MISSING: %s, no seal; %s" % (o, fix % SAY[o]))
+                continue
+            try:
+                data = read_plain(os.path.join(folder, seals[-1]), SEAL_MAX)
+                info = read_plain(os.path.join(folder, "SEAL.txt"), 64 * 1024)
+            except OSError as e:
+                raise ValueError("its newest seal or SEAL.txt is a link, not a plain file, or too big (%s)" % e)
+            kv = kv_lines(info.decode(errors="replace"))
+            if kv.get("seal", seals[-1]) != seals[-1]:
+                raise ValueError("SEAL.txt describes another seal than the newest")
+            if hashlib.sha256(data).hexdigest() != kv.get("sha256"):
+                raise ValueError("changed since it was sealed (sha256 differs from SEAL.txt)")
+            if kv.get("recipient", "").replace(" ", "").upper() != fpr.upper():
+                raise ValueError("not sealed to your key")
+            try:
+                when = calendar.timegm(time.strptime(kv.get("sealed", ""), "%Y-%m-%dT%H:%M:%SZ"))
+                files = int(kv.get("files", ""))
+            except ValueError:
+                raise ValueError("SEAL.txt has no readable time or file count")
+        except ValueError as e:
+            lines.append("office_%s REFUSED %s" % (o, e))
+            notes.append("REFUSED: %s, %s; not copied. %s" % (o, e, fix % SAY[o]))
+            continue
+        od = os.path.join(rd, "offices", o)
+        os.makedirs(od, mode=0o700)
+        write_file(os.path.join(od, seals[-1]), data, 0o600)
+        write_file(os.path.join(od, "SEAL.txt"), info, 0o600)
+        lines.append("office_%s %s %d %s %s" % (o, hashlib.sha256(data).hexdigest(), files, seals[-1], kv["sealed"]))
+        if now - when > OLD_DAYS * 86400:
+            notes.append("OLD: %s, sealed %s (over %d days); %s" % (o, kv["sealed"], OLD_DAYS, fix % SAY[o]))
+    return lines, notes
 
 
 def target_dir(to):
@@ -300,6 +537,9 @@ def run(to):
             raise Stop("no backup key yet: run 'garage-backup keygen' first")
     fpr = open(FPR).read().split()[0]
     base = target_dir(to)
+    note = publish_key()                      # v0.3: an r12 key, made before the spool, gets there on the first run
+    if not note.startswith("your public key"):
+        print(note)
     name = "run-" + time.strftime("%Y%m%d-%H%M%S")
     rd = os.path.join(base, name)
     try:
@@ -313,37 +553,15 @@ def run(to):
             raise Stop("gpg could not read the public key")
         if subprocess.run(g + ["--list-secret-keys", "--with-colons"], capture_output=True, text=True).stdout.strip():
             raise Stop("the key file holds a PRIVATE key; only the public half belongs here")
-        buf, manifest, n, skipped = io.BytesIO(), [], 0, 0
-        with tarfile.open(fileobj=buf, mode="w:gz", format=tarfile.PAX_FORMAT) as tar:
-            for p in walk():
-                st = os.lstat(p)
-                arc = os.path.relpath(p, HOME)
-                if stat.S_ISLNK(st.st_mode):
-                    tar.addfile(tar.gettarinfo(p, arcname=arc))
-                    n += 1
-                    continue
-                if not stat.S_ISREG(st.st_mode) or st.st_size > FILE_MAX or "\n" in arc:
-                    skipped += 1
-                    continue
-                with open(p, "rb") as f:
-                    data = f.read(FILE_MAX + 1)
-                ti = tar.gettarinfo(p, arcname=arc)
-                ti.size = len(data)
-                tar.addfile(ti, io.BytesIO(data))
-                manifest.append("%s  %s" % (hashlib.sha256(data).hexdigest(), arc))
-                n += 1
-            body = ("\n".join(manifest) + "\n").encode()
-            mi = tarfile.TarInfo(MANIFEST)
-            mi.size, mi.mode, mi.mtime = len(body), 0o600, int(time.time())
-            tar.addfile(mi, io.BytesIO(body))
+        body, n, regular, skipped = build_archive()
         out = os.path.join(rd, "garage.tar.gz.gpg")
-        r = subprocess.run(g + ["--trust-model", "always", "--encrypt", "-r", fpr, "--output", out], input=buf.getvalue(),
+        r = subprocess.run(g + ["--trust-model", "always", "--encrypt", "-r", fpr, "--output", out], input=body,
                            capture_output=True)
         if r.returncode:
             raise Stop("gpg could not seal the backup (the run folder holds a broken file; nothing else changed)")
         ash = hashlib.sha256(open(out, "rb").read()).hexdigest()
         summary = "run %s\nfiles %d\nregular %d\nskipped %d\narchive sha256 %s\nrecipient %s\n" % (
-            name, n, len(manifest), skipped, ash, fpr)
+            name, n, regular, skipped, ash, fpr)
         if os.path.lexists(LOCKED):           # v0.2: a phrase key; the run carries what opens it anywhere
             if os.path.islink(LOCKED) or not os.path.isfile(LOCKED):
                 raise Stop("%s is not a plain file" % LOCKED)
@@ -358,10 +576,14 @@ def run(to):
                     f.write(data)
             summary += "key phrase\nkey_locked sha256 %s\ncheck sha256 %s\n" % (
                 hashlib.sha256(locked).hexdigest(), hashlib.sha256(chk.stdout).hexdigest())
+        olines, notes = take_seals(rd, fpr)       # v0.3: each office's newest seal, checked
+        summary += "\n".join(olines) + "\n"
         fd = os.open(os.path.join(rd, "SUMMARY.txt"), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "w") as f:
             f.write(summary)
         sys.stdout.write(summary)
+        for line in notes:
+            print(line)
         print("RESULT: backup %s locked in %s (%d entries, %d skipped). Run test-restore on it once." % (name, rd, n, skipped))
         print("Next, in your own terminal: ~/garage/bin/garage-backup test-restore %s" % rd)
         return 0
@@ -399,9 +621,39 @@ def phrase_files(w):
     return out
 
 
-def phrase_open(w, a):
+def office_seals(w):
+    """v0.3: the office seals this run copied, each checked against the run's own SUMMARY line and its SEAL.txt.
+    Returns {office: ("ok", seal bytes, files) | ("FAIL", why) | ("none", why)}; {} for a run with no office lines."""
+    out = {}
+    for o in OFFICES:
+        line = w.get("office_" + o)
+        if line is None:
+            continue
+        parts = line.split()
+        if len(parts) < 3 or not re.match(r"^[0-9a-f]{64}$", parts[0]):
+            out[o] = ("none", " ".join(parts) or "no seal in this run")
+            continue
+        sha, files, name = parts[0], parts[1], parts[2] if len(parts) > 2 else ""
+        od = os.path.join(w["_rd"], "offices", o)
+        try:
+            if not plain_dir(od) or not SEAL_RE.match(name):
+                raise OSError
+            data = read_plain(os.path.join(od, name), SEAL_MAX)
+            kv = kv_lines(read_plain(os.path.join(od, "SEAL.txt"), 64 * 1024).decode(errors="replace"))
+        except OSError:
+            out[o] = ("FAIL", "its copy is missing or a link")
+            continue
+        if hashlib.sha256(data).hexdigest() != sha or kv.get("sha256") != sha:
+            out[o] = ("FAIL", "its copy changed since this run took it")
+            continue
+        out[o] = ("ok", data, files)
+    return out
+
+
+def phrase_open(w, a, extra=None):
     """v0.2: asks for the words (hidden); a wrong phrase stops at check.gpg, before the archive is touched.
-    Returns (run name or None if wrong, archive plaintext or None)."""
+    v0.3: extra is {office: seal bytes}, each opened with the same words.
+    Returns (run name or None if wrong, archive plaintext or None, {office: plaintext or None})."""
     need_tty()
     locked, check = phrase_files(w)
     env = gpg_env()
@@ -411,14 +663,18 @@ def phrase_open(w, a):
         phrase = ask_words("Your recovery phrase (hidden): ")
         ok, text = gpg_phrase(home, ["--decrypt", "--output", "-"], phrase, data=check, env=env)
         if not ok or text.decode(errors="replace") != w.get("run", "").strip():
-            return None, None
+            return None, None, {}
+        opened = {}
+        for o, blob in (extra or {}).items():
+            good, p = gpg_phrase(home, ["--decrypt", "--output", "-"], phrase, data=blob, env=env)
+            opened[o] = p if good else None
         if a is None:
-            return text.decode(), None
+            return text.decode(), None, opened
         ok, plain = gpg_phrase(home, ["--decrypt", "--output", "-"], phrase, data=a, env=env)
         phrase = None
         if not ok:
             raise Stop("the backup did not open with those words, though the check did: keep it and ask for help")
-        return text.decode(), plain
+        return text.decode(), plain, opened
     finally:
         drop(home)
 
@@ -427,22 +683,38 @@ def check_phrase(rd):
     w, _ = open_run(rd)
     if w.get("key") != "phrase":
         raise Stop("this backup was made with a v0.1 key block, not a phrase")
-    name, _ = phrase_open(w, None)
+    seals = office_seals(w)
+    name, _, opened = phrase_open(w, None, dict((o, s[1]) for o, s in seals.items() if s[0] == "ok"))
     if name:
         print("PHRASE OK: your words open %s." % name)
-        return 0
+        rc = 0
+        for o in OFFICES:
+            if o not in seals:
+                continue
+            if seals[o][0] != "ok":
+                print("  %s: %s" % (o, seals[o][1]))
+                rc = rc or (1 if seals[o][0] == "FAIL" else 0)
+            elif opened.get(o) is None:
+                print("  %s: its seal did NOT open with your words" % o)
+                rc = 1
+            else:
+                print("  %s: its seal opens with your words too" % o)
+        return rc
     print("PHRASE WRONG: those words do not open %s. Nothing was shown." % w.get("run", "this backup").strip())
     return 1
 
 
-def unseal(a, w):
+def unseal(a, w, seals=None):
     """Opens the archive in memory: with the words (v0.2) or a pasted key block (v0.1 runs).
-    Returns ({name: bytes}, manifest, [link names])."""
+    v0.3: seals {office: seal bytes} open with the same words.
+    Returns ({name: bytes}, manifest, [link names], {office: plaintext or None})."""
     if w.get("key") == "phrase":
-        name, plain = phrase_open(w, a)
+        name, plain, opened = phrase_open(w, a, seals)
         if not name:
             raise Stop("PHRASE WRONG: those words do not open this backup; nothing was opened")
-        return untar(plain)
+        return untar(plain) + (opened,)
+    if seals:
+        raise Stop("this backup was made with a v0.1 key block, yet holds office seals: not opened")
     need_tty()
     env = gpg_env()                                   # before the keyring folder exists
     home = keyring("gbk-restore-")
@@ -459,7 +731,7 @@ def unseal(a, w):
             raise Stop("the backup did not open with that key")
     finally:
         drop(home)
-    return untar(r.stdout)
+    return untar(r.stdout) + ({},)
 
 
 def untar(plain):
@@ -489,11 +761,49 @@ def compare(w, files, manifest, links):
     return want, bad, bad == 0 and len(got) + len(links) == int(w.get("files", "-1"))
 
 
+def open_offices(w, a):
+    """v0.3: opens your archive and every office seal the run holds. Returns (yours, {office: result}): yours is
+    (files, manifest, links, want, bad, ok); a result is ("ok", files, manifest, links, want, bad, ok) or (status, why)."""
+    seals = office_seals(w)
+    files, manifest, links, opened = unseal(a, w, dict((o, s[1]) for o, s in seals.items() if s[0] == "ok"))
+    mine = (files, manifest, links) + compare(w, files, manifest, links)
+    res = {}
+    for o, s in seals.items():
+        if s[0] != "ok":
+            res[o] = s
+            continue
+        if opened.get(o) is None:
+            res[o] = ("FAIL", "did not open with your words")
+            continue
+        try:
+            of, om, ol = untar(opened[o])
+        except Stop as e:
+            res[o] = ("FAIL", str(e))
+            continue
+        res[o] = ("ok", of, om, ol) + compare({"files": s[2]}, of, om, ol)
+    return mine, res
+
+
 def test_restore(rd):
     w, a = open_run(rd)
-    files, manifest, links = unseal(a, w)
-    want, bad, ok = compare(w, files, manifest, links)
-    print("RESTORE %s: %d of %d files equal by sha256, %d links" % ("PASS" if ok else "FAIL", len(want) - bad, len(want), len(links)))
+    (files, manifest, links, want, bad, ok), res = open_offices(w, a)
+    if not res:                               # a run with no office seals: v0.2's line, as before
+        print("RESTORE %s: %d of %d files equal by sha256, %d links" % ("PASS" if ok else "FAIL", len(want) - bad, len(want), len(links)))
+        return 0 if ok else 1
+    parts = ["his %d of %d" % (len(want) - bad, len(want))]
+    for o in OFFICES:
+        r = res.get(o)
+        if r is None:
+            continue
+        if r[0] == "ok":
+            parts.append("%s %d of %d" % (o, len(r[4]) - r[5], len(r[4])) if r[6] else "%s FAIL (%d of %d)" % (o, len(r[4]) - r[5], len(r[4])))
+            ok = ok and r[6]
+        elif r[0] == "FAIL":
+            parts.append("%s FAIL (%s)" % (o, r[1]))
+            ok = False
+        else:
+            parts.append("%s none in this run" % o)
+    print("RESTORE %s: %s" % ("PASS" if ok else "FAIL", "; ".join(parts)))
     return 0 if ok else 1
 
 
@@ -512,30 +822,45 @@ def restore(rd, into):
     if under(os.path.realpath(parent), [os.path.realpath(G), os.path.realpath(os.path.join(HOME, ".claude"))]):
         raise Stop("--into can't be inside ~/garage or ~/.claude: restore beside them, then copy back by hand")
     w, a = open_run(rd)
-    files, manifest, links = unseal(a, w)
-    want, bad, ok = compare(w, files, manifest, links)
+    (files, manifest, links, want, bad, ok), res = open_offices(w, a)
     if not ok:
         print("RESTORE FAIL: %d of %d files equal by sha256: nothing written" % (len(want) - bad, len(want)))
         return 1
-    if not all(safe_name(n) for n in list(files) + links):
-        raise Stop("a name in the backup is not a plain relative path: nothing written")
+    sets = [(files, links, want, "")]
+    if res:                                   # v0.3: yours under NEWFOLDER/<you>/, each office's under offices/<office>/
+        sets = [(files, links, want, me())]
+        for o in OFFICES:
+            r = res.get(o)
+            if r is None or r[0] == "none":
+                continue
+            if r[0] != "ok" or not r[6]:
+                print("RESTORE FAIL: %s's seal: %s: nothing written" % (o, r[1] if r[0] != "ok" else "files differ from its list"))
+                return 1
+            sets.append((r[1], r[3], r[4], "offices/" + o))
+    for fs, ls, _, _ in sets:
+        if not all(safe_name(n) for n in list(fs) + ls):
+            raise Stop("a name in the backup is not a plain relative path: nothing written")
     os.mkdir(into, 0o700)                     # ours, new: only folders this run makes are ever under it
-    for n in sorted(files):
-        d = into
-        for part in n.split("/")[:-1]:
-            d = os.path.join(d, part)
-            if not os.path.isdir(d) or os.path.islink(d):
-                os.mkdir(d, 0o700)
-        p = os.path.join(into, n)
-        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, "wb") as f:
-            f.write(files[n])
-        if hashlib.sha256(open(p, "rb").read()).hexdigest() != want[n]:
-            raise Stop("%s did not read back equal after writing; stop and keep the backup" % n)
-    for n in links:
-        print("not made (a link): %s" % n)
+    total = nlinks = 0
+    for fs, ls, wt, sub in sets:
+        for n in sorted(fs):
+            rel = (sub + "/" + n) if sub else n
+            d = into
+            for part in rel.split("/")[:-1]:
+                d = os.path.join(d, part)
+                if not os.path.isdir(d) or os.path.islink(d):
+                    os.mkdir(d, 0o700)
+            p = os.path.join(into, rel)
+            fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "wb") as f:
+                f.write(fs[n])
+            if hashlib.sha256(open(p, "rb").read()).hexdigest() != wt[n]:
+                raise Stop("%s did not read back equal after writing; stop and keep the backup" % rel)
+        for n in ls:
+            print("not made (a link): %s" % ((sub + "/" + n) if sub else n))
+        total, nlinks = total + len(fs), nlinks + len(ls)
     print("RESTORE WROTE %d files into %s, each equal by sha256 to the locked list; %d links listed, not made. "
-          "Copy back what you need by hand." % (len(files), into, len(links)))
+          "Copy back what you need by hand." % (total, into, nlinks))
     return 0
 
 
@@ -547,6 +872,8 @@ def main(argv):
     try:
         if argv[1:] == ["keygen"]:
             return keygen()
+        if argv[1:] == ["seal"]:
+            return seal()
         if len(argv) == 4 and argv[1:3] == ["run", "--to"]:
             return run(argv[3])
         if len(argv) == 3 and argv[1] == "check-phrase":
