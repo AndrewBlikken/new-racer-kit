@@ -391,7 +391,7 @@ def _(b):
 @t("B28 keygen inside a Claude seat (CLAUDECODE set) STOPs even with a terminal")
 def _(b):
     r = b.tty("keygen", env_extra={"CLAUDECODE": "1"})
-    ok(r.returncode == 1 and "this is a Claude seat" in r.stdout and "PRIVATE KEY BLOCK" not in r.stdout, r.stdout)
+    ok(r.returncode == 1 and "this is one of your offices (a Claude session)" in r.stdout and "PRIVATE KEY BLOCK" not in r.stdout, r.stdout)
     ok(not os.path.exists(b.home + "/garage/backup-key"), "key dir made")
 
 
