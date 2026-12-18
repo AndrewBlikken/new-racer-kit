@@ -2,6 +2,36 @@
 
 Releases add and update files, but never delete any. If a file stops being part of the kit, these notes will say so.
 
+## v1.8 (changes since v1.7.1)
+
+- Each office gets its own Linux login. New `garage-office-setup.sh` (run once with sudo, right after
+  `garage-review-setup.sh`) makes the logins `chief` and `navi`, each with its own checked kit and its own Garage,
+  and hands the Depot to the Chief's login. No office can read another's home. All offices still sign in with your
+  one Claude account. `garage-connect` and the start commands now work per login. A Garage set up before this keeps
+  working as it was.
+- Setup's closing notes now say which backup steps an office may run for you.
+- No more quiet hours. The `--quiet` option is gone from `garage-setup.sh` and `garage-review-setup.sh`, and your
+  rules page no longer has a quiet-hours line. Your crew works at any hour, and nothing in the kit sets a night mode.
+  If you pass `--quiet`, setup stops at once and changes nothing.
+- Lead intake (v0, paste only). Setup now makes `leads/RULES.md` (your trade, your towns and the score, in words you
+  edit) and `leads/LEADS.md` (the list). Paste text to NAVI and say "leads": it scores each possible lead by your
+  rules, shows the points and the words they came from, skips ones already listed, and keeps the list in your
+  Garage. No program fetches anything, and nothing is ever sent to a lead: contacting one is your own hand.
+- New words in the guides and pages: a "seat" is now an "office", the "hail drop" is now the "Depot", and a "sealed"
+  backup, copy or list is now "locked". Only the words change; every command, file name and folder stays as it was.
+- First-timer help in the guides: at the key steps (a STOP, a dry run, a PASS) they now quote what your screen
+  prints and say what to do next.
+- You download the release itself. The starter guide's step 4 now fetches `v1.8.tar.gz`, the same release whose page
+  shows the fingerprint, so the two always match (it used to fetch the newest files, which could be ahead of the
+  release). The folder it unpacks is `new-racer-kit-1.8`. If the fingerprint check stops anyway, its STOP line now
+  says to copy the fingerprint from the same release.
+- A row that asks Review to grade a file is now a RADIO row (it was a HAIL row), in the guides and in the office
+  files setup writes.
+- Clearer STOPs: when `garage-connect` can't download or install Bun or the Discord plugin, it says to check the
+  internet and run it again; `garage-review-setup.sh` names what it found running as review.
+- `leads/RULES.md` now says LEADS.md holds other people's names from public posts: keep it private, and delete what
+  you won't use.
+
 ## v1.7.1 (changes since v1.7)
 
 One change: a backup opens with eight words, not a key block.
