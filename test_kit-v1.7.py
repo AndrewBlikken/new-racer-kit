@@ -55,7 +55,7 @@ H = newhome("h1")
 c, o = run(SETUP + ["--name", "Sam"], H)
 R = open(H + "/garage/root.md").read() if os.path.isfile(H + "/garage/root.md") else ""
 want("K02 setup with no options passes", c == 0 and R, o)
-want("K03 no quiet-hours default: root.md says none are set", "No quiet hours are set" in R and "22:00" not in R, R[-600:])
+want("K03 r7: root.md has no quiet-hours line at all", "uiet hours" not in R and "QLINE" not in R, R[-600:])
 want("K04 no board: the paste-here line stays", "Board link: (paste it here when you make the Sheet)" in R)
 want("K05 root.md carries the four why lines under items 1-4", R.count("   Why: ") == 4 and
      R.index("1. Anything") < R.index("   Why: admin") < R.index("2. Anything"))
@@ -70,14 +70,14 @@ want("K09 setup never overwrites", c == 1 and "already exists" in o, o)
 
 H = newhome("h2")
 link = "https://docs.google.com/spreadsheets/d/1AbC_dEf-123456789012345/edit?usp=sharing&x=1#gid=0"
-c, o = run(SETUP + ["--name", "Sam", "--board", link, "--quiet", "23-07"], H)
+c, o = run(SETUP + ["--name", "Sam", "--board", link], H)
 R = open(H + "/garage/root.md").read() if c == 0 else ""
 want("K10 --board writes the exact link (with & and #) on the Board link line", ("Board link: " + link) in R, o + R[-300:])
-want("K11 --quiet 23-07 writes that line", "Quiet hours 23:00-07:00" in R, R)
+want("K11 r7: --quiet is refused as an unknown option", run(SETUP + ["--name", "Sam", "--quiet", "23-07"], newhome("hq"))[1].find("unknown option --quiet") >= 0)
 want("K12 setup notes: step 1 says the link is in place", "link is on root.md" in o, o)
 for n, args, msg in [("K13", ["--board", "http://evil.example/x"], "--board must"),
                      ("K14", ["--board", "https://docs.google.com/spreadsheets/d/1AbC_dEf-123456789012345/edit;rm -rf ~"], "--board must"),
-                     ("K15", ["--quiet", "22:00"], "--quiet must")]:
+                     ("K15", ["--quiet", "22-06"], "unknown option --quiet")]:
     H = newhome("h" + n)
     c, o = run(SETUP + ["--name", "Sam"] + args, H)
     want(n + " bad " + args[0] + " refused; nothing made", c == 2 and msg in o and not os.path.exists(H + "/garage"), o)
@@ -189,7 +189,7 @@ run(SETUP + ["--name", "Sam"], H)
 c, o = 0, open(H + "/garage/SETUP-NOTES.txt").read()
 want("K46 setup's next steps give step 3 with --sums KIT_HASH (Press 4142 F2)", "--sums KIT_HASH" in o, o)
 want("K49 the next steps name garage-backup, run in your own terminal", "garage-backup keygen" in o and
-     "never a seat's window" in o, o)
+     "never an office's window" in o, o)
 
 # ---- r5: garage-backup and the seat deny lines (Work Order 156)
 H = newhome("r5")
@@ -229,7 +229,7 @@ want("K52 setup stops if garage-backup or its word list is missing from the kit"
 # ---- garage-add-item's own suite
 r = subprocess.run([sys.executable, "-I", "-B", KIT + "/test_garage-add-item.py", KIT],
                    capture_output=True, text=True, timeout=120)
-want("K36 garage-add-item suite passes against the kit's copy", r.stdout.strip().endswith("19/19"), r.stdout[-300:])
+want("K36 garage-add-item suite passes against the kit's copy", r.stdout.strip().endswith("20/20"), r.stdout[-300:])
 
 shutil.rmtree(T, ignore_errors=True)
 print("%d/%d" % (sum(results), len(results)))
