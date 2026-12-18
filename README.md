@@ -9,7 +9,7 @@ Three Claude Code offices run on your Linux PC. A Google Sheet keeps the record.
 ## New here? Read this first
 - **Who it's for:** anyone comfortable typing a few commands into a terminal. You don't need to write code.
 - **What you need:** a Linux PC that can stay on (Ubuntu works best), a paid Claude plan (Pro or higher; the free plan doesn't include Claude Code, and a Console API account can't reach your Sheet), a Google account, and a Discord account with two-factor sign-in on. One plan covers all three offices. The full list is in K1.
-- **How long:** one evening, about three hours.
+- **How long:** one evening, about three and a half hours.
 - **Start here:** open **K1-starter-guide.md** and follow its steps, 0 to 12, in order. Step 0 installs Claude Code.
 - **Reading the guides:** they are plain text files. Double-click one, or open it in the Text Editor. The `#`, `**` and `|` marks are only formatting. Words between two backticks, like `claude --version`, are what you type, without the backticks.
 
