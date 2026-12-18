@@ -78,7 +78,7 @@ want("O17 no network, no delete is run", not re.search(r"\b(curl|wget|deluser|us
 want("O18 an existing admin login is refused before any change (Crew 5932)",
      "is an admin (in the sudo group)" in s and s.index("is an admin") < first_change)
 want("O19 a STOP after changes prints what was made and its undo (Crew 5932)",
-     "trap finish EXIT" in s and "STOP came after changes" in s and 'UNDO="${UNDO}  sudo deluser --remove-home $o' in s)
+     "trap finish EXIT" in s and "STOP came after changes" in s and 'UNDO="${UNDO}  sudo loginctl terminate-user $o; sudo deluser --remove-home $o' in s)   # r13: Ledger 815 FOUND 2
 want("O20 K7: each office's Garage is backed up in its own login",
      "Each office with its own login has its own Garage" in src("K7-backup-steps.md")
      and "in each login that has a Garage (K7)" in src("garage-setup.sh"))
@@ -89,7 +89,7 @@ want("C1 connect: an office login runs only its own seat", 'chief|navi|review) S
 want("C2 connect: in the driver's login with office logins present, STOP", "have their own logins here" in c)
 want("C3 connect: legacy Garage keeps navi chief", 'SEATS="navi chief" ;;' in c)
 s6 = src("install/s6-seats.sh")
-want("C4 s6: per login, legacy kept", 'case "$(id -un)" in chief|navi|review) SEATS="$(id -un)" ;; *) SEATS="chief navi" ;; esac' in s6)
+want("C4 s6: per login, legacy kept", 'case "$(id -un)" in chief|navi|review) SEATS="$(id -un)"; OWN=1 ;; *) SEATS="chief navi"; OWN="" ;; esac' in s6)   # r13: OWN adds the seal line
 
 # C5 connect really refuses in a driver login when a 'chief' login exists, or runs legacy when none does
 idchief = subprocess.run(["id", "chief"], capture_output=True).returncode == 0
