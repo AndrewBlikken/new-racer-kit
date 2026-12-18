@@ -7,7 +7,7 @@ memory, when it is yours (N2); a STOP says to send only the STOP line, never a s
 r3 (Work Order 156): keygen and test-restore also refuse inside a Claude Code session (CLAUDECODE is set in a
 seat's Bash), so a seat that fakes a terminal with 'script' still stops; the kit's seat settings deny both too.
 r5 (Review, Ledger 543; Work Order 201): words only. The terminal check, the CLAUDECODE check and the deny lines
-stop a slip, not a seat set on it; and test-restore proves a backup opens and matches its own list, not who made
+stop a slip, not an office set on it; and test-restore proves a backup opens and matches its own list, not who made
 it. No code changed.
 r4 (Press, Board 4185): 'restore' gets files back, into a new folder you name; it has the same three checks.
 v0.2 (MAIN · Crew Chief, 2026-12-13; Work Order 273, kit v1.7.1): a RECOVERY PHRASE in place of the key block, as the
@@ -22,25 +22,25 @@ Seals your Garage to the backup key you made, into a folder or drive you name. R
     garage-backup keygen                 once: shows your eight-word recovery phrase ONCE for your password manager and
                                          asks for it back; keeps the public key and the phrase-locked private key in
                                          ~/garage/backup-key/
-    garage-backup run --to FOLDER        one sealed backup: FOLDER/garage-backup/run-<time>/garage.tar.gz.gpg + SUMMARY.txt
+    garage-backup run --to FOLDER        one locked backup: FOLDER/garage-backup/run-<time>/garage.tar.gz.gpg + SUMMARY.txt
                                          (+ key-locked.asc, check.gpg, RESTORE.txt)
     garage-backup check-phrase FOLDER/garage-backup/run-<time>
                                          you type the words; it says only PHRASE OK or PHRASE WRONG. Seconds.
     garage-backup test-restore FOLDER/garage-backup/run-<time>
                                          you type the words (a v0.1 backup: paste the key block); every file is checked
-                                         against the list sealed inside. Nothing is written to disk.
+                                         against the list locked inside. Nothing is written to disk.
     garage-backup restore FOLDER/garage-backup/run-<time> --into NEWFOLDER
                                          as test-restore, then writes every file into NEWFOLDER (which must not exist
                                          yet), each checked by sha256 as it is written. It never writes into ~/garage and
                                          never overwrites: you copy back what you need by hand. Links are listed, not made.
-Takes: ~/garage (your rules, seat files, items, notes), ~/.claude/settings.json and ~/.claude/CLAUDE.md if they exist.
+Takes: ~/garage (your rules, office files, items, notes), ~/.claude/settings.json and ~/.claude/CLAUDE.md if they exist.
 Never takes: ~/.claude/channels (bot tokens), ~/.claude/.credentials.json, anything named like a token, key, password
 store or .env, photos, video and audio by type, files over 64 MiB, and links (stored as links, never followed).
-Know this: your seats run as you, so they can read your backup folder and could change files in it. The backup is
-sealed, so they can't read what is inside. But it is sealed to the PUBLIC key, which they can read too, so a seat
+Know this: your offices run as you, so they can read your backup folder and could change files in it. The backup is
+locked, so they can't read what is inside. But it is locked to the PUBLIC key, which they can read too, so an office
 could write a whole new backup and list that pass test-restore. test-restore proves a backup opens and matches its
 own list, not who made it. Trust the copy on a drive you unplug, and read your rules and settings.json before you
-copy them back. The terminal and seat checks below stop a slip, not a seat set on it.
+copy them back. The terminal and office checks below stop a slip, not an office set on it.
 """
 import fnmatch, getpass, hashlib, io, os, secrets, stat, subprocess, sys, tarfile, tempfile, termios, time
 
@@ -90,10 +90,10 @@ def gpg_env():
 def need_tty():
     """F1: a step that shows or takes the private key runs only where a person types: a seat's Bash has no terminal."""
     if os.environ.get("CLAUDECODE"):
-        raise Stop("this step shows or takes your private key, and this is a Claude seat: run it in your own terminal")
+        raise Stop("this step shows or takes your private key, and this is one of your offices (a Claude session): run it in your own terminal")
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise Stop("this step shows or takes your private key, so it runs only in a terminal you type in yourself, "
-                   "never from a Claude seat or a script")
+                   "never from an office (a Claude session) or a script")
 
 
 def read_hidden():
@@ -216,7 +216,7 @@ def clear_screen():
 
 def keygen():
     if any(os.path.lexists(p) for p in (PUB, FPR, LOCKED)):
-        raise Stop("a backup key exists already (%s); nothing changed. If you never made one, stop: someone else did, and a backup sealed to it is theirs to open" % KEYDIR)
+        raise Stop("a backup key exists already (%s); nothing changed. If you never made one, stop: someone else did, and a backup locked to it is theirs to open" % KEYDIR)
     if not os.path.isdir(G):
         raise Stop("~/garage is missing; run garage-setup.sh first")
     need_tty()
@@ -362,7 +362,8 @@ def run(to):
         with os.fdopen(fd, "w") as f:
             f.write(summary)
         sys.stdout.write(summary)
-        print("RESULT: backup %s sealed in %s (%d entries, %d skipped). Run test-restore on it once." % (name, rd, n, skipped))
+        print("RESULT: backup %s locked in %s (%d entries, %d skipped). Run test-restore on it once." % (name, rd, n, skipped))
+        print("Next, in your own terminal: ~/garage/bin/garage-backup test-restore %s" % rd)
         return 0
     finally:
         drop(home)
@@ -533,7 +534,7 @@ def restore(rd, into):
             raise Stop("%s did not read back equal after writing; stop and keep the backup" % n)
     for n in links:
         print("not made (a link): %s" % n)
-    print("RESTORE WROTE %d files into %s, each equal by sha256 to the sealed list; %d links listed, not made. "
+    print("RESTORE WROTE %d files into %s, each equal by sha256 to the locked list; %d links listed, not made. "
           "Copy back what you need by hand." % (len(files), into, len(links)))
     return 0
 
