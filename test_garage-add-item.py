@@ -42,7 +42,7 @@ want("T02 a good run exits 0 and writes the page and INDEX", c == 0 and os.path.
 page = open(P).read() if os.path.isfile(P) else ""
 want("T03 the page holds all 12 fields in order", all(("\n%-2d " % i) in page for i in range(1, 13)) and
      page.index("\n1  ") < page.index("\n12 "), page)
-want("T04 an empty answer becomes [unknown]", "10 known problems: [unknown]" in page, page)
+want("T04 an empty answer to question 10 becomes 'none' (kit v1.8 item 5, M10)", "10 known problems: none" in page, page)
 want("T05 the page is private (0600)", stat.S_IMODE(os.stat(P).st_mode) == 0o600 if page else False)
 idx = open(G + "/items/INDEX.md").read() if page else ""
 want("T06 INDEX has the header once and one line for the item", idx.count("| id | kind |") == 1 and
@@ -97,6 +97,14 @@ ans[3] = "x" * 301
 c, o = run(ans, "--dir", G)
 want("T19 an answer over 300 characters is refused; nothing written", c == 3 and
      not os.path.exists(G + "/items/acct-google.md"), o)
+
+ans = good(id_="tablet-kid", name="Kid's tablet", kind="tablet")
+ans[11] = "x"      # question 10 answered
+ans[10] = ""       # question 9 empty
+c, o = run(ans, "--dir", G)
+p20 = open(G + "/items/tablet-kid.md").read() if os.path.exists(G + "/items/tablet-kid.md") else ""
+want("T20 any other empty answer still becomes [unknown], and the 1a/1b/1c banner shows (kit v1.8 item 5)",
+     c == 0 and "[unknown]" in p20 and "10 known problems: x" in p20 and "1a Short id" in o and "1c Its kind" in o, o[-300:])
 
 shutil.rmtree(T, ignore_errors=True)
 print("%d/%d" % (sum(results), len(results)))
