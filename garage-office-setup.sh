@@ -1,5 +1,5 @@
 #!/bin/bash
-# garage-office-setup.sh, Kit v1.8 r12. Gives the Chief and Navi their own Linux logins and their own copies of the
+# garage-office-setup.sh, Kit v1.8 r13. Gives the Chief and Navi their own Linux logins and their own copies of the
 # kit, in one run, after garage-review-setup.sh (K1 step 7). Every office still signs in with your one Claude account.
 #   sudo bash garage-office-setup.sh --name YOURNAME --sums KIT_HASH [--board SHEET_LINK]
 #   bash garage-office-setup.sh --dry-run --name YOURNAME --sums KIT_HASH   (checks the kit, prints the plan; no sudo)
@@ -11,12 +11,19 @@
 #   3 copies the checked kit to /home/<office>/garage-kit, owned by that login (no office can read another's home);
 #   4 runs the checked garage-setup.sh AS that login, so each office's rules are its own copy.
 #   5 hands the Depot /srv/garage-hails to the Chief's login: the Chief writes, Review reads, nobody else.
+#   6 (r13) the backup spool /srv/garage-backup: yours, 0755, with one folder per office (chief, navi, review), each
+#     owned by that office and your group, 2750: each office writes its own seals there, only you read them. Every
+#     office home is 0700 (r13, Ledger 815 FOUND 1).
 # Review's login and the Depot must exist first (garage-review-setup.sh). No network. Never overwrites: if
-# /home/<office>/garage-kit or /home/<office>/garage exists, it stops before changing anything.
-# Then, by hand, for each of chief and navi: sudo -iu <office>; install Claude Code and sign in with your one Claude
-# account (K1 step 0); then bash ~/garage-kit/garage-connect --owner YOUR_DISCORD_USER_ID
-# Undo (your own acts): sudo deluser --remove-home chief; sudo deluser --remove-home navi;
-#   sudo chown YOURLOGIN:review /srv/garage-hails (the Depot goes back to your own login)
+# /home/<office>/garage-kit or /home/<office>/garage exists, or the spool is there with other owners or modes, it
+# stops before changing anything.
+# Then, by hand, for each of chief and navi: sudo -iu <office>; install Claude Code (K1 step 0); type exit, then
+# sudo -iu <office> again (a fresh login finds claude), and sign in with your one Claude account; then
+# bash ~/garage-kit/garage-connect --owner YOUR_DISCORD_USER_ID
+# Undo (your own acts): close each office's terminal first (or: sudo loginctl terminate-user chief navi), else the
+#   delete stops with 'currently used by process'; then sudo deluser --remove-home chief; sudo deluser --remove-home navi;
+#   sudo chown YOURLOGIN:review /srv/garage-hails (the Depot goes back to your own login);
+#   sudo rm -r /srv/garage-backup/chief /srv/garage-backup/navi (their seals go with them)
 set -euo pipefail
 NAME=""; BOARD=""; SUMS=""; DRY=""
 while [ $# -gt 0 ]; do
@@ -35,12 +42,41 @@ KIT="$(cd "$(dirname "$0")" && pwd)"
 OFFICES="chief navi"
 ARGS=(--name "$NAME"); [ -z "$BOARD" ] || ARGS+=(--board "$BOARD")
 DROP=/srv/garage-hails
+SPOOL=/srv/garage-backup
 
 if [ -z "$DRY" ]; then
   [ "$(id -u)" = 0 ] || { echo "STOP: this one step needs admin: sudo bash garage-office-setup.sh --name $NAME --sums ..."; exit 2; }
   [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] || { echo "STOP: run it with sudo from your own login, not from a root shell"; exit 2; }
   case "$SUDO_USER" in chief|navi|review) echo "STOP: run it from your own login, not from an office's"; exit 2 ;; esac
+  DG="$(id -gn "$SUDO_USER")"
 fi
+
+# r13: the backup spool. spool_ok runs before anything changes: a spool already there must be exactly what this
+# script makes (yours 755; each office's folder office:your group 2750), else STOP. spool_make makes what is missing.
+spool_ok() {
+  if [ -e "$SPOOL" ] || [ -L "$SPOOL" ]; then
+    [ -d "$SPOOL" ] && [ ! -L "$SPOOL" ] && [ "$(stat -c '%U:%G %a' "$SPOOL")" = "$SUDO_USER:$DG 755" ] || { echo "STOP: $SPOOL exists but is not a folder of yours with mode 755; nothing changed"; exit 1; }
+  fi
+  for o in "$@"; do
+    p="$SPOOL/$o"
+    if [ -e "$p" ] || [ -L "$p" ]; then
+      [ -d "$p" ] && [ ! -L "$p" ] && [ "$(stat -c '%U:%G %a' "$p")" = "$o:$DG 2750" ] || { echo "STOP: $p exists but is not $o:$DG with mode 2750; nothing changed"; exit 1; }
+    fi
+  done
+}
+spool_make() {
+  if [ ! -d "$SPOOL" ]; then
+    mkdir -m 0755 "$SPOOL"; chown "$SUDO_USER:$DG" "$SPOOL"; chmod 0755 "$SPOOL"
+    UNDO="${UNDO}  sudo rm -r $SPOOL\n"
+  fi
+  for o in "$@"; do
+    p="$SPOOL/$o"
+    if [ ! -d "$p" ]; then
+      mkdir -m 2750 "$p"; chown "$o:$DG" "$p"; chmod 2750 "$p"
+      case "$UNDO" in *"rm -r $SPOOL\n"*) ;; *) UNDO="${UNDO}  sudo rm -r $p\n" ;; esac
+    fi
+  done
+}
 
 # 1 stage and check: the checks run on root's own copy, never on a folder an office can write
 umask 077
@@ -75,6 +111,7 @@ if [ -n "$DRY" ]; then
     echo "  4 as $o: bash /home/$o/garage-kit/garage-setup.sh ${ARGS[*]}"
   done
   echo "  5 hand the Depot $DROP to the login 'chief' (the Chief writes, Review reads, nobody else)"
+  echo "  6 make the backup spool $SPOOL (yours, 755) and a folder in it for chief, navi and review (each office's, your group, 2750)"
   exit 0
 fi
 
@@ -93,14 +130,18 @@ for o in $OFFICES; do
     [ -d "/home/$o" ] && [ ! -L "/home/$o" ] || { echo "STOP: /home/$o is not a plain folder; nothing changed"; exit 1; }
   fi
 done
+spool_ok chief navi review
 
 for o in $OFFICES; do
   H="/home/$o"
   if id "$o" >/dev/null 2>&1; then
     echo "2 login '$o': exists, nothing running as it"
+    WAS="$(stat -c '%a' "$H")"   # 813 nit 1: an existing home's mode gets its own undo line
+    [ "$WAS" = 700 ] || UNDO="${UNDO}  sudo chmod $WAS $H\n"
   else
     adduser --disabled-password --gecos "" "$o" >/dev/null
-    UNDO="${UNDO}  sudo deluser --remove-home $o\n"
+    # way back for a login made here: close that office's terminal first, else deluser stops (Ledger 815 FOUND 2)
+    UNDO="${UNDO}  sudo loginctl terminate-user $o; sudo deluser --remove-home $o\n"
     echo "2 login '$o': made, no password (reach it with: sudo -iu $o)"
   fi
   [ -d "$H" ] && [ ! -L "$H" ] || { echo "STOP: $H is not a plain folder"; exit 1; }
@@ -126,5 +167,8 @@ done
 chown chief:review "$DROP"
 chmod 2750 "$DROP"
 echo "5 Depot handed to the Chief: $DROP (the Chief writes, Review reads; Review can't write there)"
-echo "RESULT: OFFICE SETUP PASS. Next, by hand, for chief and then navi: sudo -iu chief, then K1 step 0 (Claude Code"
-echo "        + sign-in with your one Claude account), then bash ~/garage-kit/garage-connect --owner YOUR_DISCORD_USER_ID"
+spool_make chief navi review
+echo "6 backup spool ready: $SPOOL, a folder each for chief, navi and review (each office seals there; only you read)"
+echo "RESULT: OFFICE SETUP PASS. Next, by hand, for chief and then navi: sudo -iu chief, then K1 step 0 (install Claude"
+echo "        Code; type exit and sudo -iu chief again; sign in with your one Claude account), then"
+echo "        bash ~/garage-kit/garage-connect --owner YOUR_DISCORD_USER_ID"
