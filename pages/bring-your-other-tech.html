@@ -55,15 +55,15 @@ It writes one page about the device, and that is all. The crew gets no sign-in, 
 <tr><td class="n">2</td><td class="k">Your accounts<small>Google, Discord, your password manager</small></td><td>Nothing. The page records who owns the account and how you'd get back in.</td><td>Hold a password, a code or a recovery key. The page never stores one either.</td><td>Close the account or hand it over. Mark its page retired.</td></tr>
 <tr><td class="n">3</td><td class="k">An always-on box<small>a Raspberry Pi, an old laptop</small></td><td>Nothing yet. A later kit can give it a job, and then the box fetches its own work. Nothing is pushed to it.</td><td>Hold your Claude sign-in or your keys unless its page says so.</td><td>Power it off, wipe its card or disk, and remove it from the router.</td></tr>
 <tr><td class="n">4</td><td class="k">Phones and tablets</td><td>Nothing. Your phone is your remote: you talk to the crew from it.</td><td>Act on your phone, or keep a crew key on it.</td><td>From another device, sign it out of Discord, Google and your password manager.</td></tr>
-<tr><td class="n">5</td><td class="k">Other computers<small>laptops and desktops</small></td><td>Nothing until its page says so. Then only checks that you run and paste back, like free disk space or updates waiting.</td><td>Run a seat there, keep a seat's keys there, or sign in to it.</td><td>Sign out of your accounts on it, remove it from the router's list, then delete its page and its line.</td></tr>
+<tr><td class="n">5</td><td class="k">Other computers<small>laptops and desktops</small></td><td>Nothing until its page says so. Then only checks that you run and paste back, like free disk space or updates waiting.</td><td>Run an office there, keep an office's keys there, or sign in to it.</td><td>Sign out of your accounts on it, remove it from the router's list, then delete its page and its line.</td></tr>
 </table>
 
 <h2>How to add one</h2>
 <div class="steps">
-  <div><b>1 · Make the list</b>Open your router's app and copy the names of what is connected. Leave out addresses and serial numbers.</div>
-  <div><b>2 · Answer 12 questions</b>Run <code>~/garage/bin/garage-add-item</code>. It asks what the thing is, who may touch it and how it would leave.</div>
-  <div><b>3 · Hear it back</b>Ask Navi: "read item" and the short name you gave it. Fix anything that sounds wrong.</div>
-  <div><b>4 · Stop there</b>One a day is plenty. To undo one, delete its page and its line in the index.</div>
+  <div><b>1 · Make the list</b>Open your router's app and copy the names of what is connected, on paper or in a note of your own. The list is for you: it tells you what to add. Leave out addresses and serial numbers.</div>
+  <div><b>2 · Answer 12 questions</b>Run <code>~/garage/bin/garage-add-item</code>. The first has three parts, 1a to 1c: a short id, a name and a kind. The id and the kind must be given. At any other question, Enter writes [unknown].</div>
+  <div><b>3 · Hear it back</b>Ask Navi: "read item" and the short id you gave it, like "read item router-home". Fix anything that sounds wrong.</div>
+  <div><b>4 · Stop there</b>One a day is plenty. To undo one, delete its page and its line in INDEX.md, both in <code>~/garage/items/</code>.</div>
 </div>
 
 <p class="note">The crew doesn't scan your network: you make the list. If you see a device you don't know, look it up in the router's app yourself. The add command runs as you, uses no admin rights and no network, never overwrites a page, and refuses an answer that looks like a password or a key. Write the name of a password, never the password.</p>
