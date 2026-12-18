@@ -20,7 +20,7 @@ fp = hashlib.sha256(open(os.path.join(K, "SHA256SUMS"), "rb").read()).hexdigest(
 r = subprocess.run(["/bin/bash", os.path.join(K, "garage-review-setup.sh"), "--dry-run", "--name", "Sam", "--sums", fp],
                    capture_output=True, text=True, env=env, timeout=120)
 want("H1 the Review setup plan makes the hail drop /srv/garage-hails", r.returncode == 0 and
-     "5 make the hail drop /srv/garage-hails" in r.stdout, r.stdout + r.stderr)
+     "5 make the Depot /srv/garage-hails" in r.stdout, r.stdout + r.stderr)
 rs = open(os.path.join(K, "garage-review-setup.sh"), encoding="utf-8").read()
 want("H2 the drop is the Racer's, group review, 2750; an existing drop STOPs before any login is made",
      'chown "$SUDO_USER:review" "$DROP"' in rs and 'chmod 2750 "$DROP"' in rs and
@@ -37,9 +37,9 @@ for dp, dn, fn in os.walk(T + "/g"):
         if f.endswith(".md"):
             seats += open(os.path.join(dp, f)).read()
 want("H4 the Chief's seat file says to copy every hailed file into the drop", r2.returncode == 0 and
-     "HAIL DROP: Review can't read your home folder. Copy every hailed file into /srv/garage-hails/" in seats, r2.stdout)
+     "DEPOT: Review can't read your home folder. Copy every file you radio into /srv/garage-hails/" in seats, r2.stdout)
 want("H5 Review's seat file says fetch from the drop; a link or a file elsewhere is HOLD",
-     "Fetch the exact file from the hail drop, /srv/garage-hails/" in seats and
+     "Fetch the exact file from the Depot, /srv/garage-hails/" in seats and
      "A file that is a link, or that is not in the drop: HOLD." in seats)
 os.symlink(T + "/g/root.md", T + "/lnk")
 h = subprocess.run([T + "/g/bin/garage-hash", T + "/lnk"], capture_output=True, text=True)
