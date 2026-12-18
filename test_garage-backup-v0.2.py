@@ -260,7 +260,7 @@ def _(b):
 @t("G14 keygen and check-phrase refuse inside a Claude Code session (CLAUDECODE set)")
 def _(b):
     c, o = b.tty("keygen", env_extra={"CLAUDECODE": "1"})
-    ok(c == 1 and "Claude seat" in o and not os.path.exists(b.home + KD), o)
+    ok(c == 1 and "Claude session" in o and not os.path.exists(b.home + KD), o)
 
 
 @t("G15 a missing or changed word list STOPs keygen, nothing written")
