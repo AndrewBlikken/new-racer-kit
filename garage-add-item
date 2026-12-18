@@ -22,7 +22,7 @@ ITEMS="$DIR/items"
 mkdir -p "$ITEMS" || exit 2
 [ ! -L "$ITEMS/INDEX.md" ] || { echo "Stop: $ITEMS/INDEX.md is a link."; exit 2; }
 
-ask() {  # ask "question" -> REPLY (one line); empty means unknown
+ask() {  # ask "question" [empty-answer] -> REPLY (one line); empty means [unknown] unless an empty-answer is given
   local a
   printf '%s\n> ' "$1" >&2
   IFS= read -r a || a=""
@@ -33,18 +33,19 @@ ask() {  # ask "question" -> REPLY (one line); empty means unknown
     exit 3
   fi
   [ ${#a} -le 300 ] || { echo "Stop: keep each answer under 300 characters. Nothing was written." >&2; exit 3; }
-  [ -n "$a" ] || a="[unknown]"
+  [ -n "$a" ] || a="${2:-[unknown]}"
   REPLY="$a"
 }
 
-ask "1 Short id: lowercase letters, digits and dashes, like 'laptop-sam' or 'router-home'"
+echo "12 questions; the first has three parts (1a, 1b, 1c). Press Enter to skip one: it writes [unknown]." >&2
+ask "1a Short id: lowercase letters, digits and dashes, like 'laptop-sam' or 'router-home'"
 ID="$REPLY"
 [[ "$ID" =~ ^[a-z0-9][a-z0-9-]{1,30}$ ]] || { echo "Stop: the id must be 2-31 of a-z, 0-9 and '-', starting with a letter or digit. Nothing was written."; exit 3; }
 PAGE="$ITEMS/$ID.md"
 [ ! -e "$PAGE" ] && [ ! -L "$PAGE" ] || { echo "Stop: $PAGE already exists. Pick another id, or edit that page. Nothing was written."; exit 3; }
 grep -q "^| $ID |" "$ITEMS/INDEX.md" 2>/dev/null && { echo "Stop: '$ID' is already in INDEX.md. Nothing was written."; exit 3; }
-ask "  Its name, in words (like 'Sam's laptop')"; NAME="$REPLY"
-ask "  Its kind: computer, phone, tablet, router, box (a small always-on computer) or account"
+ask "1b Its name, in words (like 'Sam's laptop')"; NAME="$REPLY"
+ask "1c Its kind: computer, phone, tablet, router, box (a small always-on computer) or account"
 KIND="$REPLY"
 case "$KIND" in computer|phone|tablet|router|box|account) ;; *) echo "Stop: kind must be one of computer, phone, tablet, router, box, account. Nothing was written."; exit 3 ;; esac
 ask "2 Role: what is it for, in one line?"; F2="$REPLY"
@@ -55,8 +56,8 @@ ask "6 Keys held: which sign-ins or passwords live on it, by NAME only (for exam
 ask "7 Software: system and version, if you know it (for example 'Windows 11', 'iOS 18')"; F7="$REPLY"
 ask "8 Access: how you reach it (keyboard, app, web page), and anything the crew must never do there"; F8="$REPLY"
 ask "9 Health check: one look that says it works (for example 'it shows on the router app', 'I can sign in')"; F9="$REPLY"
-ask "10 Known problems today, if any"; F10="$REPLY"
-ask "11 Change rule: what needs your yes before anyone changes it"; F11="$REPLY"
+ask "10 Known problems today, if any (Enter for none)" none; F10="$REPLY"
+ask "11 Change rule: what needs your Ignition (your typed yes) before anyone changes it"; F11="$REPLY"
 ask "12 Leaving: how you would retire it or take it off your network (sign out, remove from router, wipe)"; F12="$REPLY"
 
 TODAY=$(date +%Y-%m-%d)
