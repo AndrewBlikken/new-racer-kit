@@ -18,9 +18,9 @@ while [ $# -gt 0 ]; do
 done
 [[ "$SEAT" =~ ^(chief|navi|review)$ ]] || { echo "STOP: --seat must be chief, navi or review"; exit 2; }
 [[ "$OWNER" =~ ^[0-9]{17,20}$ ]] || { echo "STOP: --owner must be your Discord user id (17-20 digits)"; exit 2; }
-[ "$(id -u)" != 0 ] || { echo "STOP: run as the seat's own login, not with sudo"; exit 2; }
-if [ "$SEAT" = review ] && [ "$(id -un)" != review ]; then echo "STOP: run the review seat from Review's login"; exit 2; fi
-if [ "$SEAT" != review ] && [ "$(id -un)" = review ]; then echo "STOP: Review's login runs only the review seat"; exit 2; fi
+[ "$(id -u)" != 0 ] || { echo "STOP: run as the office's own login, not with sudo"; exit 2; }
+if [ "$SEAT" = review ] && [ "$(id -un)" != review ]; then echo "STOP: run the review office from Review's login"; exit 2; fi
+if [ "$SEAT" != review ] && [ "$(id -un)" = review ]; then echo "STOP: Review's login runs only the review office"; exit 2; fi
 
 D="$HOME/.claude/channels/discord-$SEAT"
 [ -e "$D/.env" ] && { echo "STOP: $D/.env exists already; nothing changed"; exit 1; }
