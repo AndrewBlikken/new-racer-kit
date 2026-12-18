@@ -12,7 +12,7 @@ OWNER="${SUDO_USER:-}"
 id review >/dev/null 2>&1 && stop "a user named review exists already"
 [ -e /home/review ] && stop "/home/review exists already"
 
-adduser --disabled-password --gecos "Garage Review seat" review >/dev/null
+adduser --disabled-password --gecos "Garage Review office" review >/dev/null
 chmod 750 /home/review
 echo "made: user review (uid $(id -u review)), home /home/review mode $(stat -c %a /home/review)"
 echo "RESULT: S2 PASS. Open Review's login with:  sudo -u review -i"
